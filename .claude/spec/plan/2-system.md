@@ -243,7 +243,7 @@ Exit criteria:
 
 ### Phase 65 — Research-gap view: paper title, files panel, knowledge graph
 Goal: the research-gap answer reads like a workspace on its papers. Owner direction 2026-11-30 (T302, D80).
-Tasks: T302, T303, T304, T305, T306
+Tasks: T302, T303, T304, T305, T306, T307
 Exit criteria:
 - The Docker server starts with the server tools on (a `/tmp` tmpfs) and the browser hands the model whole pages;
   the web chat names the browser's steps (T303).
