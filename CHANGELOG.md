@@ -6,6 +6,12 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-11-30
+
+### Fixed
+- **The research-gap tables are back (T308):** an answer that reached the step limit before its analysis was
+  written without the tables of gaps; the server now reads the papers found and runs the analysis first.
+
 ## [2.1.1] - 2026-11-30
 
 ### Fixed
