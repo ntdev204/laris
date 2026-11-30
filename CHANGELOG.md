@@ -6,6 +6,19 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Added
+- **The web chat talks to the server directly (T306):** the browser sends a chat to `LARIS_SERVER_URL`, so an answer
+  may think as long as it needs; Vercel's 300 s function limit cut longer answers through `/api/chat`. The server
+  allows only the web origins in `LARIS_SERVER__CORS_ORIGINS` (`LARIS_CORS_ORIGINS` in Docker; exact origins, never
+  `*`).
+
+### Fixed
+- **No empty answer (T305):** an answer that would end without text is asked once more without tools, and if it
+  still writes nothing the server says so with the papers read; the web no longer shows "Máy chủ chưa trả về nội
+  dung phản hồi". A research-gap step whose text is held keeps the stream alive, so a long analysis is not cut.
+
 ## [2.0.1] - 2026-11-30
 
 ### Changed
