@@ -5,10 +5,11 @@ import {
   type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent,
 } from "react";
 import {
-  BookOpen, Check, ChevronRight, Copy, FileSearch, FileText, Globe, KeyRound, ListChecks, Loader2, MessageSquare,
-  MoreHorizontal, Paperclip, Pencil, Plus, Search, Send, Sparkles, Square, Trash2, X,
+  ArrowUp, BookOpen, Check, ChevronRight, Copy, FileSearch, FileText, Globe, KeyRound, ListChecks, Loader2,
+  MoreHorizontal, Paperclip, Pencil, RotateCcw, Search, SquarePen, Square, Trash2, X,
 } from "lucide-react";
 import Markdown from "react-markdown";
+import { GapPanel } from "@/components/gap/gap-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,7 @@ import {
   SidebarProvider, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar";
 import {
-  fileAccept, makeRequest, readAttachment, streamReply, type Attachment, type Chat, type Message,
+  fileAccept, makeRequest, readAttachment, streamReply, type Attachment, type Chat, type GapAnalysis, type Message,
   type StemStep,
   type ToolRecord,
 } from "@/lib/chat";
@@ -38,17 +39,19 @@ import { answerSource, rehypePlugins, remarkPlugins } from "@/lib/markdown";
 
 const emptyDraft = { text: "", files: [] as Attachment[], issue: "" };
 const suggestions = [
-  { icon: BookOpen, label: "Hiểu một chủ đề", text: "Giải thích một chủ đề khoa học bằng ví dụ đơn giản: " },
-  { icon: ListChecks, label: "Lập kế hoạch", text: "Giúp mình lập kế hoạch tìm hiểu về: " },
-  { icon: FileText, label: "Đọc tài liệu", text: "Tóm tắt tài liệu mình đính kèm và liệt kê các ý chính." },
   {
-    icon: FileSearch, label: "Tìm khoảng trống nghiên cứu",
+    icon: FileSearch, label: "Tìm khoảng trống nghiên cứu", hint: "Đọc bài báo, lập bảng và xếp hạng khoảng trống",
     text: "Tìm khoảng trống nghiên cứu về phát hiện ảo giác trong RAG, trích dẫn từng bài.",
   },
+  { icon: BookOpen, label: "Hiểu một chủ đề", hint: "Giải thích chi tiết kèm ví dụ", text: "Giải thích chi tiết, kèm ví dụ: " },
+  { icon: ListChecks, label: "Lập kế hoạch", hint: "Kế hoạch tìm hiểu từng bước", text: "Giúp mình lập kế hoạch tìm hiểu về: " },
+  { icon: FileText, label: "Đọc tài liệu", hint: "Tóm tắt tệp PDF hoặc văn bản", text: "Đọc tài liệu mình đính kèm, trình bày các ý chính và nhận xét." },
 ];
 type Draft = typeof emptyDraft;
 type Modal = "key" | "rename" | "delete";
-type LiveReply = { chatId: string; text: string; tools?: ToolRecord[]; report?: string; stem?: StemStep[] };
+type LiveReply = {
+  chatId: string; text: string; tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; stem?: StemStep[];
+};
 
 /** What each step of the STEM profile is (T284); the code after the colon is the step's outcome. */
 const stemLabels: Record<string, string> = {
@@ -73,18 +76,18 @@ const stemLabels: Record<string, string> = {
 function StemTrail({ steps, running }: { steps?: StemStep[]; running?: boolean }) {
   if (!steps?.length) return null;
   return (
-    <details className="stem-trail mb-3 rounded-lg border bg-secondary/40 px-3 py-2 text-sm" open={running}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
-        {running ? <Loader2 className="size-4 animate-spin text-primary" /> : <ChevronRight className="size-4" />}
-        <ListChecks className="size-4 text-primary" />
-        {running ? "Đang giải" : "Đã giải"}: {steps.length} bước
+    <details className="trail group" open={running}>
+      <summary>
+        {running ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />}
+        <ListChecks className="size-3.5" />
+        {running ? "Đang giải" : "Đã giải"} · {steps.length} bước
       </summary>
-      <ol className="mt-2 space-y-1">
+      <ol className="trail-body space-y-1">
         {steps.map((step, index) => {
           const [name, ...rest] = step.code.split(":");
           return (
-            <li key={index} className="border-l-2 border-primary/40 pl-3">
-              <span className="font-medium">{stemLabels[name] ?? name}</span>
+            <li key={index}>
+              <span className="text-foreground">{stemLabels[name] ?? name}</span>
               {rest.length > 0 && <span className="text-muted-foreground"> · {rest.join(":")}</span>}
               {step.ms >= 1000 && <span className="text-muted-foreground"> · {(step.ms / 1000).toFixed(1)} s</span>}
             </li>
@@ -102,57 +105,42 @@ const toolLabels: Record<string, string> = {
   analyze_research_gaps: "Phân tích khoảng trống (G1–G4)",
 };
 
-/** What the server searched and read for an answer, as Claude shows its search and fetch steps. */
-function ToolTrail({ tools, report, running }: { tools?: ToolRecord[]; report?: string; running?: boolean }) {
-  if (!tools?.length && !report) return null;
-  const read = tools?.filter((t) => t.name === "WebFetch" && t.ok).length ?? 0;
-  const searched = tools?.filter((t) => t.name !== "WebFetch" && t.name !== "analyze_research_gaps").length ?? 0;
+/** What the server searched and read for an answer, as one quiet line that opens to the list. */
+function ToolTrail({ tools, running }: { tools?: ToolRecord[]; running?: boolean }) {
+  if (!tools?.length) return null;
+  const read = tools.filter((t) => t.name === "WebFetch" && t.ok).length;
+  const searched = tools.filter((t) => t.name !== "WebFetch" && t.name !== "analyze_research_gaps").length;
   return (
-    <div className="tool-trail mb-3 space-y-2">
-      {!!tools?.length && (
-        <details className="rounded-lg border bg-secondary/40 px-3 py-2 text-sm" open={running}>
-          <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
-            {running ? <Loader2 className="size-4 animate-spin text-primary" /> : <ChevronRight className="size-4" />}
-            <Globe className="size-4 text-primary" />
-            {running ? "Đang tìm và đọc" : "Đã tìm và đọc"}: {searched} lượt tìm, {read} tài liệu đọc được
-          </summary>
-          <ol className="mt-2 space-y-2">
-            {tools.map((tool, index) => (
-              <li key={index} className="border-l-2 border-primary/40 pl-3">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-medium">{toolLabels[tool.name] ?? tool.name}</span>
-                  {tool.paper_id && <Badge variant="outline">{tool.paper_id}</Badge>}
-                  <span className="text-muted-foreground [overflow-wrap:anywhere]">{tool.input}</span>
-                  {!tool.ok && <span className="text-destructive">không đọc được: {tool.error}</span>}
-                </div>
-                {!!tool.sources?.length && tool.name !== "WebFetch" && (
-                  <ul className="mt-1 space-y-0.5">
-                    {tool.sources.slice(0, 10).map((source, i) => (
-                      <li key={i} className="truncate">
-                        <a href={source.url} target="_blank" rel="noreferrer noopener"
-                          className="text-primary underline-offset-2 hover:underline">{source.title}</a>
-                        {source.year ? <span className="text-muted-foreground"> ({source.year})</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      {report && (
-        <details className="rounded-lg border bg-secondary/40 px-3 py-2 text-sm">
-          <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
-            <ChevronRight className="size-4" /><FileSearch className="size-4 text-primary" />
-            Báo cáo đầy đủ của hệ thống (trích dẫn đã kiểm tra trong bài)
-          </summary>
-          <div className="markdown mt-2">
-            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} skipHtml>{answerSource(report)}</Markdown>
-          </div>
-        </details>
-      )}
-    </div>
+    <details className="trail group" open={running}>
+      <summary>
+        {running ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />}
+        <Globe className="size-3.5" />
+        {running ? "Đang tìm và đọc" : "Đã tìm và đọc"} · {searched} lượt tìm · {read} tài liệu
+      </summary>
+      <ol className="trail-body space-y-2">
+        {tools.map((tool, index) => (
+          <li key={index}>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-foreground">{toolLabels[tool.name] ?? tool.name}</span>
+              {tool.paper_id && <Badge variant="outline">{tool.paper_id}</Badge>}
+              <span className="[overflow-wrap:anywhere]">{tool.input}</span>
+              {!tool.ok && <span className="text-destructive">không đọc được: {tool.error}</span>}
+            </div>
+            {!!tool.sources?.length && tool.name !== "WebFetch" && (
+              <ul className="mt-1 space-y-0.5">
+                {tool.sources.slice(0, 10).map((source, i) => (
+                  <li key={i} className="truncate">
+                    <a href={source.url} target="_blank" rel="noreferrer noopener"
+                      className="text-primary underline-offset-2 hover:underline">{source.title}</a>
+                    {source.year ? <span> ({source.year})</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 
@@ -162,6 +150,26 @@ function AnswerMarkdown({ text }: { text: string }) {
     <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} skipHtml components={{
       img: ({ alt }) => alt ? <span>{alt}</span> : null,
     }}>{answerSource(text)}</Markdown>
+  );
+}
+
+/** One answer: what was searched, the STEM steps, the research-gap analysis (T293) and the text. */
+function Reply({ message, live: running }: { message: Pick<Message, "text" | "tools" | "report" | "gap" | "stem">; live?: boolean }) {
+  const waiting = running && !message.text;
+  return (
+    <>
+      <ToolTrail tools={message.tools} running={waiting && !message.gap} />
+      <StemTrail steps={message.stem} running={waiting} />
+      {(message.gap || message.report) && <GapPanel analysis={message.gap} report={message.report} />}
+      <div className="markdown">
+        {message.text ? <AnswerMarkdown text={message.text} /> : running && (
+          <span className="thinking" role="status">
+            {message.gap ? "Đang viết báo cáo…" : message.tools?.length ? "Đang đọc tài liệu…"
+              : message.stem?.length ? "Đang giải bài, có thể mất vài phút…" : "Đang suy nghĩ…"}
+          </span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -282,6 +290,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
     let interrupted = false;
     let tools: ToolRecord[] | undefined;
     let report: string | undefined;
+    let gap: GapAnalysis | undefined;
     let stem: StemStep[] | undefined;
     try {
       const headers = new Headers({ "Content-Type": "application/json" });
@@ -291,12 +300,13 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
       });
       await streamReply(response, (delta) => {
         text += delta;
-        setLive({ chatId: next.id, text, tools, report, stem });
+        setLive({ chatId: next.id, text, tools, report, gap, stem });
       }, (meta) => {
         tools = meta.tools ?? tools;
         report = meta.report ?? report;
+        gap = meta.gap ?? gap;
         stem = meta.stem ?? stem;
-        setLive({ chatId: next.id, text, tools, report, stem });
+        setLive({ chatId: next.id, text, tools, report, gap, stem });
       });
     } catch (error) {
       interrupted = true;
@@ -310,7 +320,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
       if (text || tools?.length) {
         const reply: Message = {
           id: crypto.randomUUID(), role: "assistant", text, interrupted,
-          ...(tools?.length ? { tools } : {}), ...(report ? { report } : {}),
+          ...(tools?.length ? { tools } : {}), ...(report ? { report } : {}), ...(gap ? { gap } : {}),
           ...(stem?.length ? { stem } : {}),
         };
         const finished = { ...next, messages: [...next.messages, reply] };
@@ -399,21 +409,66 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
     }
   }
 
+  const composer = (
+    <form onSubmit={send}>
+      <input ref={fileInput} type="file" multiple accept={fileAccept} onChange={chooseFiles}
+        hidden aria-label="Chọn tệp văn bản" />
+      <InputGroup className="composer h-auto">
+        {draft.files.length > 0 && (
+          <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3">
+            {draft.files.map((file) => (
+              <Badge key={file.id} variant="secondary" className="h-8 max-w-full gap-2 rounded-lg pl-2.5 pr-1">
+                <FileText /><span className="truncate" title={file.name}>{file.name}</span>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label={`Bỏ tệp ${file.name}`}
+                  onClick={() => updateDraft(draftKey, { files: draft.files.filter(({ id }) => id !== file.id), issue: "" })}>
+                  <X />
+                </Button>
+              </Badge>
+            ))}
+          </InputGroupAddon>
+        )}
+        <InputGroupTextarea
+          ref={prompt}
+          rows={chat ? 1 : 2}
+          aria-label="Tin nhắn"
+          placeholder={chat ? "Hỏi tiếp…" : "Hỏi bất cứ điều gì, hoặc đính kèm bài báo…"}
+          value={draft.text}
+          onChange={(event) => updateDraft(draftKey, { text: event.target.value, issue: "" })}
+          onKeyDown={onPromptKey}
+          className="max-h-52 min-h-12 resize-none px-4 pt-3.5 pb-1 !text-base"
+        />
+        <InputGroupAddon align="block-end" className="justify-between px-2.5 pb-2.5">
+          <InputGroupButton type="button" variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground"
+            onClick={() => fileInput.current?.click()} disabled={readingDraft}
+            aria-label={readingDraft ? "Đang đọc tệp" : "Đính kèm tệp"}
+            title="PDF hoặc tệp văn bản UTF-8: TXT, Markdown, CSV, JSON…">
+            {readingDraft ? <Loader2 className="animate-spin" /> : <Paperclip />}
+          </InputGroupButton>
+          {active ? (
+            <InputGroupButton type="button" size="icon-sm" variant="default" className="rounded-full" aria-label="Dừng phản hồi"
+              onClick={() => controller.current?.abort()}><Square className="size-3 fill-current" /></InputGroupButton>
+          ) : (
+            <InputGroupButton type="submit" size="icon-sm" variant="default" className="rounded-full" aria-label="Gửi tin nhắn"
+              disabled={!loaded || !!live || readingDraft || (!draft.text.trim() && !draft.files.length)}><ArrowUp /></InputGroupButton>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
+      {draft.issue && <p className="mt-2 text-sm text-destructive" role="alert">{draft.issue}</p>}
+    </form>
+  );
+
   return (
     <>
       <Sidebar collapsible="offcanvas">
-        <SidebarHeader className="gap-5 p-4 pb-3">
-          <div className="flex items-center gap-3 px-1">
-            <div className="brand-mark" aria-hidden="true"><Sparkles /></div>
-            <span className="text-lg font-semibold tracking-tight">Laris Chat</span>
+        <SidebarHeader className="gap-3 p-3">
+          <div className="flex h-9 items-center justify-between pl-2">
+            <span className="flex items-center gap-2 font-semibold tracking-tight">
+              <span className="brand-dot" aria-hidden="true" /> Laris
+            </span>
+            <Button variant="ghost" size="icon-sm" aria-label="Chat mới" title="Chat mới" onClick={() => openChat(null)}>
+              <SquarePen />
+            </Button>
           </div>
-          <Button className="new-chat w-full justify-start" onClick={() => openChat(null)}>
-            <Plus /> Chat mới
-          </Button>
-          {/* the research-gap pipeline: papers read, rules, baselines and judgements (T272) */}
-          <a href="/gap" className="flex items-center gap-2 rounded-md border border-sidebar-border px-3 py-2 text-sm text-sidebar-foreground hover:bg-sidebar-accent">
-            <Sparkles className="size-4" /> Tìm khoảng trống nghiên cứu
-          </a>
           <InputGroup className="sidebar-search h-9">
             <InputGroupAddon><Search /></InputGroupAddon>
             <InputGroupInput
@@ -424,9 +479,9 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
             />
           </InputGroup>
         </SidebarHeader>
-        <SidebarContent className="px-2">
+        <SidebarContent className="px-1">
           <SidebarGroup>
-            <SidebarGroupLabel>Lịch sử</SidebarGroupLabel>
+            <SidebarGroupLabel>Gần đây</SidebarGroupLabel>
             <SidebarMenu>
               {matching.map((item) => (
                 <SidebarMenuItem key={item.id}>
@@ -436,11 +491,12 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                     onClick={() => openChat(item.id)}
                     title={item.title}
                   >
-                    <MessageSquare /><span>{item.title}</span>
+                    {live?.chatId === item.id && <Loader2 className="animate-spin" />}
+                    <span>{item.title}</span>
                   </SidebarMenuButton>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <SidebarMenuAction aria-label={`Tùy chọn cho ${item.title}`}><MoreHorizontal /></SidebarMenuAction>
+                      <SidebarMenuAction showOnHover aria-label={`Tùy chọn cho ${item.title}`}><MoreHorizontal /></SidebarMenuAction>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
                       <DropdownMenuItem disabled={live?.chatId === item.id} onSelect={() => setModal({ kind: "rename", chat: item })}>
@@ -459,29 +515,29 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
               ))}
             </SidebarMenu>
             {matching.length === 0 && (
-              <p className="px-2 py-2 text-sm text-sidebar-foreground/65">
+              <p className="px-2 py-2 text-sm text-muted-foreground">
                 {search ? "Không tìm thấy cuộc chat." : "Chưa có cuộc chat nào."}
               </p>
             )}
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="border-t border-sidebar-border p-4">
-          <p className="px-1 text-xs text-sidebar-foreground/65">Lịch sử lưu trong trình duyệt này.</p>
+        <SidebarFooter className="gap-1 p-3">
+          <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => setModal({ kind: "key" })}>
+            <KeyRound /> {apiKey ? "Đổi khóa API" : "Khóa API"}
+          </Button>
+          <p className="px-2.5 text-xs text-muted-foreground">Lịch sử lưu trong trình duyệt này.</p>
         </SidebarFooter>
       </Sidebar>
 
       <SidebarInset className="min-h-0 min-w-0">
-        <header className="flex h-15 shrink-0 items-center gap-3 border-b px-4 sm:px-6">
+        <header className="flex h-13 shrink-0 items-center gap-2 px-3 sm:px-4">
           <SidebarTrigger aria-label="Mở hoặc đóng thanh bên" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{chat?.title ?? "Chat mới"}</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{chat?.title ?? ""}</span>
           {live && !active && (
-            <Button variant="outline" size="sm" onClick={() => openChat(live.chatId)}>
-              Xem chat đang trả lời
+            <Button variant="ghost" size="sm" onClick={() => openChat(live.chatId)}>
+              <Loader2 className="animate-spin" /> Đang trả lời
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setModal({ kind: "key" })}>
-            <KeyRound /> {apiKey ? "Đổi khóa API" : "Khóa API"}
-          </Button>
         </header>
         {storageIssue && <Alert className="mx-auto mt-2 w-auto max-w-[95%]" role="status">
           <AlertDescription>{storageIssue}</AlertDescription>
@@ -502,142 +558,100 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
           onDrop={dropFiles}
         >
           {dragging && (
-            <div className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/95 text-lg font-semibold">
+            <div className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-primary/60 bg-background/90 text-base font-medium backdrop-blur-sm">
               Thả tệp PDF hoặc văn bản để đính kèm
             </div>
           )}
           {chat ? (
-            <div
-              ref={viewport}
-              className="min-h-0 flex-1 overflow-y-auto"
-              onScroll={(event) => {
-                const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
-                follow.current = scrollHeight - clientHeight - scrollTop < 80;
-              }}
-              aria-label="Nội dung cuộc chat"
-              tabIndex={0}
-            >
-              <ol className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-6 sm:px-6 sm:py-9">
-                {chat.messages.map((message) => (
-                  <li key={message.id} className={message.role === "user" ? "flex justify-end" : "min-w-0"}>
-                    {message.role === "user" ? (
-                      <div className="user-message">
-                        <span className="sr-only">Bạn</span>
-                        {!!message.attachments?.length && (
-                          <div className="mb-2 flex flex-wrap justify-end gap-1.5">
-                            {message.attachments.map((file) => (
-                              <Badge key={file.id} variant="outline" className="max-w-full bg-background" title={file.name}>
-                                <FileText /><span className="truncate">{file.name}</span>
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="reply-label"><Sparkles /> Laris</div>
-                        <ToolTrail tools={message.tools} report={message.report} />
-                        <StemTrail steps={message.stem} />
-                        <div className="markdown">
-                          <AnswerMarkdown text={message.text} />
+            <>
+              <div
+                ref={viewport}
+                className="min-h-0 flex-1 overflow-y-auto"
+                onScroll={(event) => {
+                  const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
+                  follow.current = scrollHeight - clientHeight - scrollTop < 80;
+                }}
+                aria-label="Nội dung cuộc chat"
+                tabIndex={0}
+              >
+                <ol className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10 sm:px-6">
+                  {chat.messages.map((message) => (
+                    <li key={message.id} className={message.role === "user" ? "flex justify-end" : "group/reply min-w-0"}>
+                      {message.role === "user" ? (
+                        <div className="user-message">
+                          <span className="sr-only">Bạn</span>
+                          {!!message.attachments?.length && (
+                            <div className="mb-2 flex flex-wrap justify-end gap-1.5">
+                              {message.attachments.map((file) => (
+                                <Badge key={file.id} variant="outline" className="max-w-full bg-background" title={file.name}>
+                                  <FileText /><span className="truncate">{file.name}</span>
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
                         </div>
-                        {message.interrupted && <p className="mt-2 text-sm text-muted-foreground">Phản hồi chưa hoàn tất</p>}
-                        <Button variant="ghost" size="icon-sm" className="mt-2 text-muted-foreground"
-                          aria-label={copiedId === message.id ? "Đã sao chép" : "Sao chép phản hồi"}
-                          onClick={() => void copy(message)}>
-                          {copiedId === message.id ? <Check /> : <Copy />}
-                        </Button>
-                      </>
-                    )}
-                  </li>
-                ))}
-                {active && live && (
-                  <li className="min-w-0">
-                    <div className="reply-label"><Sparkles /> Laris</div>
-                    <ToolTrail tools={live.tools} report={live.report} running={!live.text} />
-                    <StemTrail steps={live.stem} running={!live.text} />
-                    <div className="markdown">
-                      {live.text ? <AnswerMarkdown text={live.text} /> : <span className="text-muted-foreground" role="status">
-                        {live.tools?.length ? "Đang đọc tài liệu và soạn câu trả lời…"
-                          : live.stem?.length ? "Đang giải bài, có thể mất vài phút…" : "Đang chờ phản hồi…"}
-                      </span>}
-                    </div>
-                  </li>
-                )}
-              </ol>
-            </div>
-          ) : (
-            <section className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-6 text-center sm:px-6 sm:pb-8">
-              <div className="brand-mark welcome-mark mx-auto mb-4" aria-hidden="true"><Sparkles /></div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Bạn muốn khám phá gì?</h1>
-              <p className="mt-3 text-base text-muted-foreground">Hỏi một câu hoặc đính kèm tài liệu để bắt đầu.</p>
-            </section>
-          )}
-
-          <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 sm:px-6 sm:pb-5">
-            {issue && <Alert className="mb-2" role="status"><AlertDescription>{issue}</AlertDescription></Alert>}
-            {!active && last && (last.interrupted || last.role === "user") && (
-              <Button variant="outline" size="sm" className="mb-2" disabled={!!live} onClick={retry}>Thử lại</Button>
-            )}
-            <form onSubmit={send}>
-              <input ref={fileInput} type="file" multiple accept={fileAccept} onChange={chooseFiles}
-                hidden aria-label="Chọn tệp văn bản" />
-              <InputGroup className="composer h-auto rounded-[1.15rem] bg-card">
-                {draft.files.length > 0 && (
-                  <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3">
-                    {draft.files.map((file) => (
-                      <Badge key={file.id} variant="secondary" className="h-8 max-w-full gap-2 rounded-lg pl-2.5 pr-1">
-                        <FileText /><span className="truncate" title={file.name}>{file.name}</span>
-                        <Button type="button" variant="ghost" size="icon-xs" aria-label={`Bỏ tệp ${file.name}`}
-                          onClick={() => updateDraft(draftKey, { files: draft.files.filter(({ id }) => id !== file.id), issue: "" })}>
-                          <X />
-                        </Button>
-                      </Badge>
-                    ))}
-                  </InputGroupAddon>
-                )}
-                <InputGroupTextarea
-                  ref={prompt}
-                  rows={chat ? 2 : 3}
-                  aria-label="Tin nhắn"
-                  placeholder="Nhắn cho Laris…"
-                  value={draft.text}
-                  onChange={(event) => updateDraft(draftKey, { text: event.target.value, issue: "" })}
-                  onKeyDown={onPromptKey}
-                  className="max-h-44 resize-none px-4 py-3 !text-base"
-                />
-                <InputGroupAddon align="block-end" className="justify-between px-3 pb-3">
-                  <InputGroupButton type="button" variant="ghost" size="sm" className="text-muted-foreground"
-                    onClick={() => fileInput.current?.click()} disabled={readingDraft}
-                    title="Tệp văn bản UTF-8: TXT, Markdown, CSV, JSON…">
-                    <Paperclip /> {readingDraft ? "Đang đọc tệp…" : "Đính kèm"}
-                  </InputGroupButton>
-                  {active ? (
-                  <InputGroupButton type="button" size="icon-sm" variant="default" aria-label="Dừng phản hồi"
-                      onClick={() => controller.current?.abort()}><Square className="fill-current" /></InputGroupButton>
-                  ) : (
-                    <InputGroupButton type="submit" size="icon-sm" variant="default" aria-label="Gửi tin nhắn"
-                      disabled={!loaded || !!live || readingDraft || (!draft.text.trim() && !draft.files.length)}><Send /></InputGroupButton>
+                      ) : (
+                        <>
+                          <span className="sr-only">Laris</span>
+                          <Reply message={message} />
+                          {message.interrupted && <p className="mt-2 text-sm text-muted-foreground">Phản hồi chưa hoàn tất</p>}
+                          <div className="mt-1 flex gap-0.5 opacity-60 transition-opacity group-hover/reply:opacity-100">
+                            <Button variant="ghost" size="icon-sm" className="text-muted-foreground"
+                              aria-label={copiedId === message.id ? "Đã sao chép" : "Sao chép phản hồi"}
+                              onClick={() => void copy(message)}>
+                              {copiedId === message.id ? <Check /> : <Copy />}
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                  {active && live && (
+                    <li className="min-w-0">
+                      <span className="sr-only">Laris</span>
+                      <Reply message={live} live />
+                    </li>
                   )}
-                </InputGroupAddon>
-              </InputGroup>
-              {draft.issue && <p className="mt-2 text-sm text-destructive" role="alert">{draft.issue}</p>}
-            </form>
-            {!chat ? (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {suggestions.map(({ icon: Icon, label, text }) => (
-                  <Button key={label} variant="outline" size="sm" className="rounded-full bg-card text-muted-foreground"
+                </ol>
+              </div>
+              <div className="composer-dock">
+                <div className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6">
+                  {issue && <Alert className="mb-2" role="status"><AlertDescription>{issue}</AlertDescription></Alert>}
+                  {!active && last && (last.interrupted || last.role === "user") && (
+                    <Button variant="outline" size="sm" className="mb-2 rounded-full" disabled={!!live} onClick={retry}>
+                      <RotateCcw /> Thử lại
+                    </Button>
+                  )}
+                  {composer}
+                  <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">
+                    Enter để gửi · Shift + Enter để xuống dòng
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <section className="mx-auto w-full max-w-2xl shrink-0 px-4 py-8 sm:px-6">
+              <h1 className="mb-6 text-center text-2xl font-semibold tracking-tight sm:text-3xl">Bạn muốn tìm hiểu gì?</h1>
+              {issue && <Alert className="mb-2" role="status"><AlertDescription>{issue}</AlertDescription></Alert>}
+              {composer}
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                {suggestions.map(({ icon: Icon, label, hint, text }) => (
+                  <button key={label} type="button" className="suggestion"
                     onClick={() => {
                       updateDraft(draftKey, { text });
                       prompt.current?.focus();
-                    }}><Icon /> {label}</Button>
+                    }}>
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{label}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+                    </span>
+                  </button>
                 ))}
               </div>
-            ) : (
-              <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">Enter để gửi · Shift + Enter để xuống dòng</p>
-            )}
-          </div>
+            </section>
+          )}
         </div>
       </SidebarInset>
 

@@ -2292,3 +2292,32 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   raw: the server sent correct Markdown, but `react-markdown` without math support read `\,` as an escaped comma. A
   display change only; the model stays NOT QUALIFIED.
 
+## Phase 62 — Chat redesign, research gaps in the chat, answers in full
+
+### T293 — Clean chat, research-gap analysis inside the answer, answers in full
+- Requirements: SR-C7
+- Depends: T291
+- Deliverables:
+  - Server (`policy/gateway.rs`): `gap_view` sends the analysis of `analyze_research_gaps` (title, policy version,
+    weights, counts, papers, items, conflicts, candidates, ranking, audit counts; no tags, edges or concept map) as
+    `laris.gap_analysis` beside `gap_report`; test `the_research_gap_analysis_runs_on_the_papers_of_the_answer` checks it
+  - Policy 2.1.0 (owner-approved in the request): `prompts/output.md` and `rules/50-output.md` OUT-3, OUT-4 ask for
+    complete, structured answers with deliverables in full in the chat (formerly "Be brief" and "long work to a file");
+    workflow `research-gap` 1.5.0 presents the whole report and explains each gap; lock refreshed with
+    `laris-server policy lock`
+  - Web client (`apps/web`): `lib/gap-view.ts` (types, labels, `rankedGaps`), `components/gap/gap-panel.tsx` (stats and
+    tabs inside the answer: gaps, papers, items, conflicts, candidates, audit, report), `lib/chat.ts` reads
+    `gap_analysis` and keeps it on the message; `chat-workspace.tsx` redesigned: light neutral sidebar without the `/gap`
+    link, API key in the sidebar footer, centred composer with suggestion cards, quiet search and STEM trails, round
+    composer docked at the bottom; `globals.css` neutral tokens with a dark scheme; the `/gap` pages stay for offline
+    evaluation runs, unlinked
+- Validation:
+  - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+    `npm run typecheck`, `npm test`, `npm run build` in `apps/web`
+  - Headless-Chrome screenshots of a chat holding the analysis of `artifacts/gap-eval/topics/rag-halluc/runs/all` at
+    1400 px and 400 px, light and dark (working check, outside Git)
+- Status: done
+- Note: 2026-11-30 (owner: "tôi muốn tất cả bảng, khoảng trống,... đều trong chat hết, và response hiện tại quá ngắn,
+  tôi cần dài; phần trang tìm khoảng trống nghiên cứu vẫn đúng nhưng không nên thành 1 trang dùng chung"). Answer
+  length follows the policy prompt; no token cap of chat turns changed. Older chats keep their report and show it in
+  the panel's report tab.

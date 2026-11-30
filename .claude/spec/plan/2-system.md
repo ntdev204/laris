@@ -197,3 +197,14 @@ Exit criteria:
 - The STEM answer line puts a LaTeX answer in math (`server_profile.chat.answer_math`, `math_marks`); the harness
   configuration hash is unchanged.
 Status: done 2026-11-27 (T291).
+
+### Phase 62 — Chat redesign, research gaps in the chat, answers in full
+Goal: a clean, minimal web chat in which every table and gap of a research-gap answer is shown inside that answer, and
+answers to substantive questions are complete. Owner direction 2026-11-30 (T293, D72).
+Tasks: T293
+Exit criteria:
+- The server sends the analysis behind a gap report as `laris.gap_analysis`; the web client shows it in the answer
+  (ranked gaps with evidence, papers, items, conflicts, candidates, audit, report) and stores it with the chat.
+- The sidebar has no shared research-gap entry; the layout works on desktop and mobile widths, light and dark.
+- Policy 2.1.0 asks for complete, structured answers and puts deliverables in the chat; the lock is refreshed.
+Status: done 2026-11-30 (T293).

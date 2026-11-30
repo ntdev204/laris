@@ -37,23 +37,51 @@
 }
 
 :root {
-  /* purple, the accent of the terminal client (ANSI magenta) */
+  /* neutral and quiet; violet, the accent of the terminal client (ANSI magenta), only where something acts */
   color-scheme: light;
-  --background: #faf9fc;
-  --foreground: #1e1730;
-  --card: #fff;
-  --primary: #7c3aed;
-  --primary-foreground: #fff;
-  --secondary: #f1ecfb;
-  --muted-foreground: #5f5670;
-  --destructive: #a3273b;
-  --border: #e4ddf2;
-  --sidebar: #1d1530;
-  --sidebar-foreground: #f3effa;
-  --sidebar-primary: #c4a7ff;
-  --sidebar-accent: #2f2447;
-  --sidebar-border: #43355f;
-  --radius: 0.65rem;
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --muted-foreground: #71717a;
+  --destructive: #b42335;
+  --border: #e7e7ea;
+  --sidebar: #f8f8f9;
+  --sidebar-foreground: #27272a;
+  --sidebar-primary: #6d28d9;
+  --sidebar-accent: #ececef;
+  --sidebar-border: #ececef;
+  --ok: #047857;
+  --ok-soft: #ecfdf5;
+  --warn: #b45309;
+  --warn-soft: #fffbeb;
+  --radius: 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #161618;
+    --foreground: #ececee;
+    --card: #1d1d20;
+    --primary: #a78bfa;
+    --primary-foreground: #161618;
+    --secondary: #26262a;
+    --muted-foreground: #a1a1aa;
+    --destructive: #f87171;
+    --border: #2e2e33;
+    --sidebar: #111113;
+    --sidebar-foreground: #e4e4e7;
+    --sidebar-primary: #a78bfa;
+    --sidebar-accent: #232327;
+    --sidebar-border: #232327;
+    --ok: #34d399;
+    --ok-soft: #10241c;
+    --warn: #fbbf24;
+    --warn-soft: #2a2110;
+  }
 }
 
 @layer base {
@@ -66,57 +94,143 @@
   }
 }
 
-.brand-mark {
-  @apply grid size-9 shrink-0 place-items-center rounded-xl;
-  background: var(--sidebar-primary);
-  color: var(--sidebar);
-}
-
-.brand-mark svg {
-  @apply size-[1.15rem];
-}
-
-.welcome-mark {
-  @apply size-13 rounded-2xl;
-  transform: rotate(-6deg);
-}
-
-.welcome-mark svg {
-  @apply size-6;
-}
-
-.new-chat {
-  background: var(--sidebar-primary);
-  color: var(--sidebar);
-}
-
-.new-chat:hover {
-  background: #ddd0ff;
+.brand-dot {
+  @apply inline-block size-2.5 rounded-full;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
 .sidebar-search {
-  @apply border-sidebar-border bg-sidebar-accent/35 text-sidebar-foreground;
+  @apply border-transparent bg-sidebar-accent/70 shadow-none;
 }
 
 .sidebar-search [data-slot="input-group-addon"],
 .sidebar-search input::placeholder {
-  color: #b9add0;
+  @apply text-muted-foreground;
 }
 
 .composer {
-  box-shadow: 0 5px 24px rgba(20, 41, 35, 0.07);
+  @apply rounded-3xl border bg-card;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+}
+
+.composer-dock {
+  @apply shrink-0 pt-2;
+  background: linear-gradient(to bottom, transparent, var(--background) 1.25rem);
+  margin-top: -1.25rem;
+}
+
+.suggestion {
+  @apply flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-left transition-colors;
+}
+
+.suggestion:hover {
+  @apply bg-secondary;
 }
 
 .user-message {
-  @apply min-w-0 max-w-[88%] rounded-2xl rounded-tr-none bg-secondary px-4 py-3 text-base;
+  @apply min-w-0 max-w-[85%] rounded-3xl bg-secondary px-4 py-2.5 text-base leading-7;
 }
 
-.reply-label {
-  @apply mb-2 flex items-center gap-2 text-sm font-semibold;
+.thinking {
+  @apply text-muted-foreground;
+  animation: thinking 1.6s ease-in-out infinite;
 }
 
-.reply-label svg {
-  @apply size-4 text-primary;
+@keyframes thinking {
+  50% { opacity: 0.45; }
+}
+
+/* the searches and STEM steps of an answer: one quiet line that opens to the list */
+.trail {
+  @apply mb-3 text-sm text-muted-foreground;
+}
+
+.trail > summary {
+  @apply inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full py-1 pr-2 hover:text-foreground;
+}
+
+.trail > summary::-webkit-details-marker {
+  display: none;
+}
+
+.trail-body {
+  @apply mt-1 ml-1.5 border-l pl-4;
+}
+
+/* the research-gap analysis inside an answer (T293) */
+.gap-panel {
+  @apply mb-4 overflow-hidden rounded-2xl border bg-card;
+}
+
+.gap-tabs {
+  @apply -mx-1 flex gap-1 overflow-x-auto px-1 pb-1;
+  scrollbar-width: none;
+}
+
+.gap-tabs > button {
+  @apply shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground;
+}
+
+.gap-tabs > button[data-active="true"] {
+  @apply bg-foreground text-background hover:bg-foreground hover:text-background;
+}
+
+.gap-table {
+  @apply max-h-[28rem] overflow-auto rounded-xl border;
+}
+
+.gap-table table {
+  @apply w-full border-collapse text-sm;
+}
+
+.gap-table th {
+  @apply sticky top-0 z-[1] whitespace-nowrap border-b bg-secondary px-3 py-2 text-left text-xs font-medium text-muted-foreground;
+}
+
+.gap-table td {
+  @apply border-b px-3 py-2 align-top leading-relaxed;
+  min-width: 4rem;
+}
+
+.gap-table td.gap-wide {
+  min-width: 16rem;
+}
+
+.gap-scroll {
+  @apply max-h-[32rem] overflow-y-auto pr-1;
+}
+
+.gap-table tr:last-child td {
+  @apply border-b-0;
+}
+
+.gap-pill {
+  @apply inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs leading-none whitespace-nowrap;
+}
+
+.gap-pill-accent {
+  @apply border-transparent bg-primary/10 text-primary;
+}
+
+.gap-pill-muted {
+  @apply border-transparent bg-secondary text-muted-foreground;
+}
+
+.gap-pill-ok {
+  @apply border-transparent;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.gap-pill-warn {
+  @apply border-transparent;
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .markdown {
@@ -128,8 +242,24 @@
   margin-top: 0.75rem;
 }
 
-.markdown h1, .markdown h2, .markdown h3, .markdown h4 {
-  @apply text-lg font-semibold leading-snug;
+.markdown h1, .markdown h2 {
+  @apply pt-2 text-xl font-semibold leading-snug tracking-tight;
+}
+
+.markdown h3, .markdown h4 {
+  @apply pt-1 text-base font-semibold leading-snug;
+}
+
+.markdown > :first-child {
+  @apply pt-0;
+}
+
+.markdown li + li {
+  margin-top: 0.25rem;
+}
+
+.markdown hr {
+  @apply my-6;
 }
 
 .markdown ul {
@@ -161,11 +291,15 @@
 }
 
 .markdown table {
-  @apply block max-w-full overflow-x-auto text-sm;
+  @apply block max-w-full overflow-x-auto border-collapse text-sm;
 }
 
-.markdown td, .markdown th {
-  @apply border px-3 py-1;
+.markdown th {
+  @apply border-b bg-secondary px-3 py-2 text-left font-medium;
+}
+
+.markdown td {
+  @apply border-b px-3 py-2 align-top;
 }
 
 /* LaTeX typeset by KaTeX (T291): a wide formula scrolls instead of widening the reply. */

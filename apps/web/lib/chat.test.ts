@@ -71,6 +71,16 @@ test("passes on what the server searched and read, and its report", async () => 
   assert.deepEqual(metas.at(-1), { tools, report: "# R" });
 });
 
+test("passes on the analysis behind a research-gap report, for the tables in the answer", async () => {
+  const gap = { title: "RAG", ranking: [{ rank: 1, gap: "KT1" }], papers: [], items: [], candidates: [], conflicts: [] };
+  const content = `data: ${JSON.stringify({ choices: [], laris: { gap_report: "# R", gap_analysis: gap } })}\n\n`
+    + `data: ${JSON.stringify({ choices: [], laris: { gap_analysis: { title: "no ranking" } } })}\n\n`
+    + 'data: {"choices":[{"index":0,"delta":{"content":"Xong"}}]}\n\ndata: [DONE]\n\n';
+  const metas: unknown[] = [];
+  await streamReply(splitStream(content), () => {}, (meta) => metas.push(meta));
+  assert.deepEqual(metas, [{ report: "# R", gap }]);
+});
+
 test("passes on the steps of the STEM profile as they end, and ignores keep-alive events", async () => {
   const step = (code: string) => ({ stage: "stem", outcome: "ok", ms: 5, code });
   const content = `data: ${JSON.stringify({ choices: [], laris: { steps: [{ stage: "prefilter", outcome: "ok", ms: 1, code: "" }] } })}\n\n`
