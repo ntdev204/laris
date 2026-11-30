@@ -1558,6 +1558,12 @@ impl Run {
     /// The answer would end without text (T305): the model is asked once more, without tools, to write it from what
     /// was read; `true` when that step started. When it already was, the server says so in a few lines instead.
     async fn answer_anyway(&mut self) -> bool {
+        // a research-gap answer that read papers gets its analysis before it is written, also when the step
+        // limit came first: the table of gaps is never lost to the limit (T308)
+        if self.holds() && !self.library.papers.is_empty() {
+            self.read_then_analyse();
+            return true;
+        }
         if self.answered {
             return false;
         }
@@ -1610,6 +1616,13 @@ impl Run {
         if !self.holds() || to_client || self.library.papers.is_empty() {
             return false;
         }
+        self.read_then_analyse();
+        true
+    }
+
+    /// Drops the held text and queues the papers found and not read; the loop reads them, then asks for the
+    /// analysis (T297).
+    fn read_then_analyse(&mut self) {
         self.held.clear();
         self.filter.visible.clear();
         let can_fetch = self
@@ -1628,7 +1641,6 @@ impl Run {
         } else {
             VecDeque::new()
         });
-        true
     }
 
     /// Reads one paper a search found and the model did not fetch, as a web_fetch of its address (T297).

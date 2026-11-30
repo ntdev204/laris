@@ -2622,3 +2622,17 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   100.119.83.63, and Chrome's local network access blocks a public page from calling it ("Permission was denied for
   this request to access the `local` address space"); the request never reached the server. Outside the tailnet
   the name resolves to the Funnel's public address and the direct call works.
+
+### T308 — The step limit never takes the research-gap analysis away
+- Requirements: SR-C7
+- Depends: T307
+- Deliverables:
+  - `policy/gateway.rs`: when a research-gap answer that read papers would end at the step limit (or with no text)
+    before its analysis, the server reads the papers found and asks for the analysis first, as when a step ends
+    early (T297); the table of gaps is in the answer
+  - Test `the_step_limit_never_takes_the_research_gap_analysis_away` (fails without the change)
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`
+- Status: done
+- Note: 2026-11-30 (owner: "tại sao lại mất phần bảng tìm khoảng trống nghiên cứu"). A research-gap answer from the
+  web (320 s, 13 314 characters) came without its tables. When the model still called tools at the step limit, the
+  answer used to end empty; after T305 it was written without the analysis.

@@ -2301,6 +2301,60 @@ async fn a_research_gap_answer_never_ends_before_its_analysis() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_step_limit_never_takes_the_research_gap_analysis_away() {
+    // T308: the model keeps calling tools past the step limit; the answer still gets its analysis (the tables of
+    // gaps) before it is written, instead of an answer without them
+    let mut cfg = config(&repo());
+    cfg.server_tools.enabled = true;
+    let policy = Arc::new(Policy::load(&cfg, std::iter::empty(), None).expect("the policy loads"));
+    let args = json!({"question": "What are the gaps in probe-based hallucination detection?",
+        "concepts": {"method": {"Probing": ["probe", "probing"]}, "setting": {"QA": ["question answering"]},
+                     "issue": {"Generalization": ["generalize", "generalization"]}}});
+    let call = json!({"index": 0, "id": "call_1", "type": "function",
+                      "function": {"name": "analyze_research_gaps", "arguments": args.to_string()}});
+    let mut scripts = vec![
+        vec![Ok(text("{}")), Ok(stop())],
+        vec![
+            Ok(text(
+                "# P1: probe\n## Limitations\nThe probe does not generalize.",
+            )),
+            Ok(stop()),
+        ],
+    ];
+    // past the skill allowance and the last step without tools, the model still asks for a skill
+    for i in 0..6 {
+        scripts.push(call_skill(
+            &format!("s{i}"),
+            json!({"name": "research-gap"}),
+        ));
+    }
+    scripts.push(vec![
+        Ok(chunk(json!({"tool_calls": [call]}), None)),
+        Ok(chunk(json!({}), Some("tool_calls"))),
+    ]);
+    scripts.push(vec![Ok(text("FINAL ANSWER")), Ok(stop())]);
+    let (gw, seen, _) = stepped_with(policy, scripts);
+    let paper = "Abstract. We train a probe on hidden states for question answering. ".repeat(40)
+        + "Limitations. Our probe does not generalize to other domains.";
+    let got = ask(
+        &gw,
+        json!({"messages": [{"role": "user", "content":
+                   format!("tìm khoảng trống nghiên cứu trong bài đính kèm\n\nTệp đính kèm \"probe.pdf\":\n{paper}")}],
+               "laris": {"kind": "turn", "session_id": "s", "documents": [{"name": "probe.pdf", "text": paper}]}}),
+    )
+    .await;
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        sent.iter()
+            .any(|r| r.extra.get("tool_choice") == Some(&json!("required"))),
+        "the analysis was asked for after the limit"
+    );
+    assert!(got.wire.contains("\"gap_analysis\""), "{}", got.wire);
+    assert!(got.text.contains("FINAL ANSWER"), "{}", got.text);
+    assert!(!got.text.contains("ended this answer without writing it"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_server_offers_its_browser_unless_the_client_brings_one() {
     let mut cfg = config(&repo());
     cfg.server_tools.enabled = true;
