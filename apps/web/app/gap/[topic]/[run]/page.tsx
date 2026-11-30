@@ -116,9 +116,6 @@ export default async function RunPage({ params, searchParams }: { params: Promis
           <Link key={k} href={`?tab=${k}`} className={`rounded px-2.5 py-1 text-sm ${tab === k ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{label}</Link>
         ))}
       </nav>
-      <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
-        Mô hình Qwen3.5-4B trong hệ thống ĐÃ ĐƯỢC KIỂM ĐỊNH (QUALIFIED, duyệt 2026-11-30). Mọi số dưới đây là đầu ra tự động của lần chạy này; phần do người chấm được ghi rõ ở tab Đánh giá.
-      </p>
 
       {tab === "overview" && (
         <section className="space-y-4">
