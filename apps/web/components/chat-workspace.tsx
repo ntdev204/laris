@@ -483,7 +483,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
   return (
     <>
       <Sidebar collapsible="offcanvas">
-        <SidebarHeader className="gap-3 p-3">
+        <SidebarHeader className="gap-3 border-b border-sidebar-border p-3">
           <div className="flex h-9 items-center justify-between pl-2">
             <span className="flex items-center gap-2 font-semibold tracking-tight">
               <span className="brand-dot" aria-hidden="true" /> Laris
@@ -544,7 +544,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
             )}
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="gap-1 p-3">
+        <SidebarFooter className="gap-1 border-t border-sidebar-border p-3">
           <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => setModal({ kind: "key" })}>
             <KeyRound /> {apiKey ? "Đổi khóa API" : "Khóa API"}
           </Button>
@@ -553,7 +553,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
       </Sidebar>
 
       <SidebarInset className="min-h-0 min-w-0">
-        <header className="flex h-13 shrink-0 items-center gap-2 px-3 sm:px-4">
+        <header className="flex h-13 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
           <SidebarTrigger aria-label="Mở hoặc đóng thanh bên" />
           <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{chat?.title ?? ""}</span>
           {live && !active && (
@@ -601,7 +601,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                   {chat.messages.map((message) => (
                     <li key={message.id} className={message.role === "user" ? "flex justify-end" : "group/reply min-w-0"}>
                       {message.role === "user" ? (
-                        <div className="user-message">
+                        <div className="user-message border">
                           <span className="sr-only">Bạn</span>
                           {!!message.attachments?.length && (
                             <div className="mb-2 flex flex-wrap justify-end gap-1.5">

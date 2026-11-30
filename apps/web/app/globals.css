@@ -47,12 +47,12 @@
   --secondary: #f4f4f5;
   --muted-foreground: #71717a;
   --destructive: #b42335;
-  --border: #e7e7ea;
+  --border: #dedee3;
   --sidebar: #f8f8f9;
   --sidebar-foreground: #27272a;
   --sidebar-primary: #6d28d9;
   --sidebar-accent: #ececef;
-  --sidebar-border: #ececef;
+  --sidebar-border: #e2e2e6;
   --ok: #047857;
   --ok-soft: #ecfdf5;
   --warn: #b45309;
@@ -71,12 +71,12 @@
     --secondary: #26262a;
     --muted-foreground: #a1a1aa;
     --destructive: #f87171;
-    --border: #2e2e33;
+    --border: #3a3a40;
     --sidebar: #111113;
     --sidebar-foreground: #e4e4e7;
     --sidebar-primary: #a78bfa;
     --sidebar-accent: #232327;
-    --sidebar-border: #232327;
+    --sidebar-border: #2e2e33;
     --ok: #34d399;
     --ok-soft: #10241c;
     --warn: #fbbf24;
@@ -101,7 +101,7 @@
 }
 
 .sidebar-search {
-  @apply border-transparent bg-sidebar-accent/70 shadow-none;
+  @apply border-sidebar-border bg-background shadow-none;
 }
 
 .sidebar-search [data-slot="input-group-addon"],
@@ -189,11 +189,11 @@
 }
 
 .gap-table th {
-  @apply sticky top-0 z-[1] whitespace-nowrap border-b bg-secondary px-3 py-2 text-left text-xs font-medium text-muted-foreground;
+  @apply sticky top-0 z-[1] whitespace-nowrap border-r border-b bg-secondary px-3 py-2 text-left text-xs font-medium text-muted-foreground;
 }
 
 .gap-table td {
-  @apply border-b px-3 py-2 align-top leading-relaxed;
+  @apply border-r border-b px-3 py-2 align-top leading-relaxed;
   min-width: 4rem;
 }
 
@@ -207,6 +207,10 @@
 
 .gap-table tr:last-child td {
   @apply border-b-0;
+}
+
+.gap-table th:last-child, .gap-table td:last-child {
+  @apply border-r-0;
 }
 
 .gap-pill {
@@ -298,11 +302,11 @@
 }
 
 .markdown th {
-  @apply border-b bg-secondary px-3 py-2 text-left font-medium;
+  @apply border bg-secondary px-3 py-2 text-left font-medium;
 }
 
 .markdown td {
-  @apply border-b px-3 py-2 align-top;
+  @apply border px-3 py-2 align-top;
 }
 
 /* LaTeX typeset by KaTeX (T291): a wide formula scrolls instead of widening the reply. */
