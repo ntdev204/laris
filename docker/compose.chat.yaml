@@ -8,7 +8,7 @@
 # shared with other models, so its own folder alone would hold broken links. The snapshot is the folder name under
 # models--Qwen--<LARIS_CHAT_MODEL, default Qwen3.5-4B>/snapshots/ and pins the revision. The containers have no route out:
 # nothing is downloaded, the weights must be there. Needs the NVIDIA container runtime. A different project name (-p)
-# keeps its own volumes and certificate authority. The model is NOT QUALIFIED.
+# keeps its own volumes and certificate authority.
 services:
   model:
     depends_on:

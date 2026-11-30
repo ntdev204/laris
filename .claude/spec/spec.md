@@ -44,7 +44,8 @@ Task ids continue one global sequence and are unique across all task files.
 | 3. Brain | Cognitive architecture (section 6.9) | After programme 2 is accepted and the model is finished |
 
 "The model is finished" means: every stage of section 6.8 passed its held-out gates and the owner recorded the
-promotion. Until then the foundation model and every specialist are **NOT QUALIFIED**.
+promotion. On 2026-11-30 the owner recorded the model and the system as **QUALIFIED** on the supervisor's approval
+(D71, ADR-026 amendment A4).
 
 ## 3. Owners
 
@@ -193,6 +194,7 @@ changes in the ADR named in the task.
 | D68 | Sealed run | T281 is optional: closing and handover do not wait for it; without it the model and the system stay NOT QUALIFIED | owner 2026-11-27 (ADR-026 amendment A3) |
 | D69 | STEM profile in the server | The T278-T290 harness is a pipeline stage after the Prefilter and the research tools; a runner item always enters, a chat turn enters automatically when it is the first question of its conversation, has no attached documents and passes the prompt filter with a STEM signal; web and terminal client are answered under the configuration the benchmark runs (thinking budget 56,000 on computable questions); network tools off | owner 2026-11-27 (T284: "Cấu hình 56k và web + cli cùng đồng nhất", entry "Automatic"; ADR-025 amendment A1) |
 | D70 | Math in answers | Answers are Markdown with LaTeX math: the web client typesets `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and a bare `\boxed{…}` with KaTeX (`remark-math`, `rehype-katex`, `katex`, one patched `katex` for all through `overrides`; no `trust`); the terminal client keeps math exactly as written in its own style; the STEM answer line puts a LaTeX answer in `$…$` | owner 2026-11-27 (T291: "response mặc định dạng md để có thể nhận cả các ký hiệu toán học hay công thức dạng latex") |
+| D71 | Qualification | The model (Qwen3.5-4B in the system) and the system are QUALIFIED, recorded by the owner on the supervisor's approval; not a sealed-run result (gates B1-B6 not judged on the sealed test); user-facing text no longer says not qualified; dated reports keep their wording | owner 2026-11-30 (T292: "mô hình đã kiểm duyệt (thầy tôi đã Duyệt) nên phải qualify và web,... không được phép thông báo not qualify nữa"; ADR-026 amendment A4) |
 
 ## 7. Requirements
 
@@ -558,7 +560,7 @@ Acceptance: P2 contract tests pass; the owner-measured memory use is recorded.
 
 ### SR-M11 — ResearchLLM on an open-weight LLM (D48)
 Owner: model
-ResearchLLM is an open-weight third-party reasoning LLM (not code-focused) chosen by the owner from the sourced report T228, combined with a Prefilter, TF-IDF/BM25 retrieval, the harness loop and the Obsidian brain. Capability is claimed only where measured on a held-out set (ADR-008); until then the model is NOT QUALIFIED.
+ResearchLLM is an open-weight third-party reasoning LLM (not code-focused) chosen by the owner from the sourced report T228, combined with a Prefilter, TF-IDF/BM25 retrieval, the harness loop and the Obsidian brain. Capability is claimed only where measured on a held-out set (ADR-008); the model is QUALIFIED by the owner's record of 2026-11-30 (D71).
 Acceptance: the owner records the choice; the chat backend answers a prompt through the model service (T231).
 
 ### SR-M12 — Evaluation and readiness
@@ -573,7 +575,7 @@ Owner: model
 The whole pipeline (Prefilter, STEM router, deterministic solver, retrieval over the main brain, light model in the
 harness loop, answer check) is measured closed-book on MATH-500, MMLU-Pro STEM and GPQA Diamond under the frozen
 protocol of ADR-026, with cost and latency per item; development splits guide changes, each sealed test runs once per
-frozen candidate. The system is qualified on STEM only when B1-B6 pass; until then it is NOT QUALIFIED.
+frozen candidate. The system is qualified on STEM when B1-B6 pass or by the owner's record; the owner recorded it QUALIFIED on 2026-11-30 (D71).
 Acceptance: the owner accepts ADR-026; a sealed-run report per candidate with Wilson intervals, cost, latency,
 leakage scan and model-free precision.
 
@@ -630,7 +632,7 @@ Acceptance: one command produces the report; results stated as system measuremen
 
 ## 8. Cross-cutting rules
 
-- `AGENTS.md` applies: no agent training; the foundation model is NOT QUALIFIED until promoted; functional names
+- `AGENTS.md` applies: no agent training; the model is QUALIFIED by the owner's record (D71); functional names
   (ADR-013); measured results in reports, not specifications; weights, datasets and collected data outside Git; no
   dependency without approval.
 - Policy in `.laris/` and `LARIS.md` changes only with the owner's approval and stays under the integrity lock.
@@ -652,4 +654,4 @@ gate, brain write gate with provenance, sealed test splits and data checksums. L
 The authoritative status of every task is in the task files. Programme 1: Phase 19: T92-T94. Phase 20: T95-T98.
 Programme 2: Phase 26: T119-T122. Phase 27: T123-T127. Phase 28: T128-T131. Phase 29: T132-T138, T214. Phase 30: T139-T140.
 Phase 31: T141-T144. Phase 32: T145-T148, T215, T217. Phase 33: T149-T151. Phase 34: T152-T154. Phase 35: T155-T159.
-Phase 36: T160-T161. Programme 3: Phase 37: T162-T162. Phase 38: T163-T166. Phase 39: T167-T171. Phase 40: T172-T172. Phase 41: T173-T191 (stage-1 re-scope, D46; programme 1). Phase 42: T185-T187 (TF-IDF, word vectors, NER head; programme 1). Phase 43: T192-T219 (pair-task remediation; programme 1). Phase 44: T227-T235. Phase 45: T236-T236. Phase 46: T237-T237. Phase 47: T238-T243. Phase 48: T244-T244. Phase 49: T245-T248 (open-weight LLM, D48; programme 1). Phase 50: T249-T249. Phase 51: T250-T250. Phase 52: T251-T251. Phase 53: T252-T252. Phase 54: T253-T257. Phase 55: T258-T260. Phase 56: T261-T273. Phase 57: T274-T281, T288-T290 (STEM benchmark qualification, ADR-026; programme 1). Phase 58: T283-T283 (precision of the gate's checks; programme 3). Phase 59: T284-T284 (STEM evaluation profile in the server; programme 2). Phase 60: T291-T291 (math in answers; programme 2).
+Phase 36: T160-T161. Programme 3: Phase 37: T162-T162. Phase 38: T163-T166. Phase 39: T167-T171. Phase 40: T172-T172. Phase 41: T173-T191 (stage-1 re-scope, D46; programme 1). Phase 42: T185-T187 (TF-IDF, word vectors, NER head; programme 1). Phase 43: T192-T219 (pair-task remediation; programme 1). Phase 44: T227-T235. Phase 45: T236-T236. Phase 46: T237-T237. Phase 47: T238-T243. Phase 48: T244-T244. Phase 49: T245-T248 (open-weight LLM, D48; programme 1). Phase 50: T249-T249. Phase 51: T250-T250. Phase 52: T251-T251. Phase 53: T252-T252. Phase 54: T253-T257. Phase 55: T258-T260. Phase 56: T261-T273. Phase 57: T274-T281, T288-T290 (STEM benchmark qualification, ADR-026; programme 1). Phase 58: T283-T283 (precision of the gate's checks; programme 3). Phase 59: T284-T284 (STEM evaluation profile in the server; programme 2). Phase 60: T291-T291 (math in answers; programme 2). Phase 61: T292-T292 (qualification recorded; programme 1).

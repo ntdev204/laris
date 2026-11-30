@@ -97,3 +97,14 @@ Exit criteria:
   a named rule (T286); the router beats the bare model and plain retrieval on development, and a router network replaces
   the rules only through its held-out gate and the owner's promotion (T287).
 - No training, fine-tuning or optimiser step; no network in gate runs. The system stays NOT QUALIFIED until B1-B6 pass.
+
+### Phase 61 — Qualification recorded by the owner (D71)
+Goal: the owner's record that the model and the system are qualified, on the supervisor's approval, is in the ledger,
+the policy and every user-facing text. Owner direction 2026-11-30.
+Tasks: T292
+Exit criteria:
+- ADR-026 amendment A4 (D71) recorded; `AGENTS.md`, the spec and the policy no longer say the model is not qualified.
+- The web client, the policy answers (`/help`, version) and the documentation say the model is qualified; the policy
+  lock is refreshed.
+- Dated measured reports keep their figures and wording; no sealed file is read.
+Status: done 2026-11-30 (T292).

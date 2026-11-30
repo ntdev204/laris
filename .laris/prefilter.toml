@@ -52,7 +52,7 @@ id = "version"
 kind = "version"
 pattern = '(?i)^(/version|(what( is|.s)? )?(your |the )?(version|build)( of laris)?|which version( are you)?|phiên bản)\W*$'
 answer = """\
-LARIS, prompt version {{version}}. The model behind it is a research build and is not yet qualified."""
+LARIS, prompt version {{version}}. The model behind it is qualified (approved 2026-11-30)."""
 
 [[rule]]
 id = "greeting"

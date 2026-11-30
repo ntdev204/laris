@@ -55,8 +55,8 @@ planner:
     mô hình chạy, mô hình sẽ nhận đúng nội dung skill này và làm theo.
 service:
   qualification_notice: >-
-    Bản nghiên cứu: mô hình nền chưa được nghiệm thu. BM25 là kênh đáng tin; kênh dense chưa được huấn
-    luyện cho retrieval và câu trả lời chỉ là trích xuất, chưa kiểm chứng ngoài đoạn dẫn.
+    Mô hình đã được kiểm định (duyệt 2026-11-30). BM25 là kênh truy hồi đáng tin; câu trả lời dẫn nguồn để
+    người dùng kiểm tra.
 tools:
   discourse_note: "Heuristic extraction; spans refer to the supplied text and do not prove that a source supports a conclusion."
   skill_note: "Follow these instructions. Read a reference with read_file only if a step needs it."

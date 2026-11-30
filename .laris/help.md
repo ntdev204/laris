@@ -21,5 +21,5 @@ Anything that changes a file asks you first. A refusal is final for that action.
 
 ## Limits
 
-The model behind LARIS is a research build and is not yet qualified. Treat answers as leads to check against the
-cited sources, not as conclusions.
+The model behind LARIS is qualified (approved 2026-11-30). Every answer cites its sources so that you can check
+them.

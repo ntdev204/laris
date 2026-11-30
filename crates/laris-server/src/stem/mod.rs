@@ -14,8 +14,8 @@
 //!
 //! A turn enters the profile when it carries an item (`laris.stem`, the benchmark runner), or, with entry `auto`,
 //! when it is the first question of a conversation, has no attached documents and passes the prompt filter with a
-//! STEM signal. Any other turn goes on through the pipeline as before. The profile does not qualify the model: the
-//! model and the system are NOT QUALIFIED until gates B1-B6 pass on the sealed test (ADR-026).
+//! STEM signal. Any other turn goes on through the pipeline as before. The model is qualified by the owner's decision
+//! of 2026-11-30 (D71, ADR-026 amendment A4).
 
 pub mod checks;
 pub mod config;

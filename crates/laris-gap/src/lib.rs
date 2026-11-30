@@ -11,7 +11,7 @@
 //!
 //! The policy (weights, rule parameters, cue words, prompts) is read from `.laris/gap.toml` and the vocabulary from
 //! a topic file ([`config`]); nothing is a constant of the code. This is a text and rule engine over a model's
-//! extraction: it does not qualify the model, which stays NOT QUALIFIED.
+//! extraction.
 
 pub mod analyze;
 pub mod audit;
