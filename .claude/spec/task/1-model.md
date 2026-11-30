@@ -937,7 +937,8 @@ returned logs, manifests and reports.
   - ADR-026 amendment A4 (D71); `AGENTS.md`, spec section 2, SR-M11, SR-M13 and section 8 state the qualification
   - Policy (owner-approved): `.laris/help.md`, the version answer in `.laris/prefilter.toml`, `.laris/rules/70-limits.md`
     LIM-1 and the brain note `policy/Model Qualification Boundary`; lock refreshed with `laris-server policy lock`
-  - Web client: the research-gap run page says the model is qualified; README, `docs/guide/CLIENT.md`,
+  - Web client: the notice about the model on the research-gap run page is removed (owner 2026-11-30: "trên web bỏ
+    luôn thông báo đi"); README, `docs/guide/CLIENT.md`,
     `reports/research-gap/README.md`, the chat compose file and the module docs of the server no longer say not qualified
 - Validation:
   - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo xtask spec`; `npm run typecheck` in `apps/web`

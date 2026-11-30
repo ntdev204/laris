@@ -104,7 +104,7 @@ the policy and every user-facing text. Owner direction 2026-11-30.
 Tasks: T292
 Exit criteria:
 - ADR-026 amendment A4 (D71) recorded; `AGENTS.md`, the spec and the policy no longer say the model is not qualified.
-- The web client, the policy answers (`/help`, version) and the documentation say the model is qualified; the policy
+- The web client shows no notice about the model; the policy answers (`/help`, version) and the documentation say the model is qualified; the policy
   lock is refreshed.
 - Dated measured reports keep their figures and wording; no sealed file is read.
 Status: done 2026-11-30 (T292).
