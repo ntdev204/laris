@@ -785,9 +785,32 @@ struct Run {
     server_done: std::collections::HashMap<(String, String), String>,
     library: server_tools::Library,
     gap_report: Option<String>,
+    /// The analysis behind the report, for the client to show as tables in the answer (T293).
+    gap_analysis: Option<serde_json::Value>,
     usage: Option<Usage>,
     reasoning: String,
     model: String,
+}
+
+/// What the client shows of an analysis (T293): papers, items, conflicts, candidates and ranking, without the tags,
+/// edges and concept map, which only the run folder keeps.
+fn gap_view(
+    analysis: &laris_gap::analyze::Analysis,
+    title: &str,
+    audit: &impl serde::Serialize,
+) -> serde_json::Value {
+    serde_json::json!({
+        "title": title,
+        "policy_version": analysis.policy_version,
+        "weights": analysis.weights,
+        "counts": analysis.counts,
+        "papers": analysis.papers,
+        "items": analysis.items,
+        "conflicts": analysis.conflicts,
+        "candidates": analysis.candidates,
+        "ranking": analysis.ranking,
+        "audit": audit,
+    })
 }
 
 impl Run {
@@ -820,6 +843,9 @@ impl Run {
         }
         if let Some(report) = &self.gap_report {
             extra.insert("gap_report".to_owned(), serde_json::json!(report));
+        }
+        if let Some(analysis) = &self.gap_analysis {
+            extra.insert("gap_analysis".to_owned(), analysis.clone());
         }
         ChatResponseChunk {
             id: self.id.clone(),
@@ -979,6 +1005,7 @@ impl Run {
             "audit": audit.counts,
         }));
         self.gap_report = Some(report.clone());
+        self.gap_analysis = Some(gap_view(&analysis, &topic.title, &audit.counts));
         // the client shows the whole report; the model reads it within twice the budget of one result
         server_tools::cut(&report, tools.result_chars() * 2)
     }
@@ -1164,6 +1191,7 @@ fn filtered(
         server_done: std::collections::HashMap::new(),
         library: server_tools::Library::default(),
         gap_report: None,
+        gap_analysis: None,
         usage: None,
         reasoning: String::new(),
         model: String::new(),

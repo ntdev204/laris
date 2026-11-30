@@ -29,6 +29,13 @@ request. Đặt `LARIS_WEB_MAX_REQUEST_BYTES` nếu giới hạn của gateway k
 Lịch sử chat và nội dung tệp được lưu theo origin trong IndexedDB của trình duyệt. Khóa API chỉ giữ
 trong bộ nhớ của tab. Dùng HTTPS khi truy cập ngoài localhost.
 
+## Khoảng trống nghiên cứu trong chat
+
+Khi máy chủ chạy phân tích khoảng trống nghiên cứu, câu trả lời mang theo bảng phân tích (`laris.gap_analysis`) và
+hiển thị ngay trong câu trả lời đó: các khoảng trống đã xếp hạng kèm bằng chứng, bài báo, hạn chế và hướng phát triển,
+mâu thuẫn, ứng viên, kiểm toán và báo cáo đầy đủ. Phân tích được lưu cùng cuộc chat. Các trang `/gap` vẫn dùng để xem
+các lần chạy đánh giá ngoại tuyến (`laris gap run`, `LARIS_GAP_DIR`), nhưng không còn nằm trên thanh bên.
+
 ## Kiểm tra và build
 
 ```sh

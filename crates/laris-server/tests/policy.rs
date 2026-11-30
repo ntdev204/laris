@@ -2129,4 +2129,7 @@ async fn the_research_gap_analysis_runs_on_the_papers_of_the_answer() {
     };
     assert!(text.contains("P1"), "{text}");
     assert!(got.wire.contains("\"gap_report\""));
+    // the analysis behind the report reaches the client too, as tables in the answer (T293)
+    assert!(got.wire.contains("\"gap_analysis\""));
+    assert!(got.wire.contains("\"ranking\""));
 }

@@ -1,3 +1,5 @@
+import type { GapAnalysis } from "./gap-view.ts";
+
 export type Attachment = { id: string; name: string; text: string; readBy?: string };
 /** One tool the server ran for this answer (T273), as the server reports it: no page text, only what was done. */
 export type ToolRecord = {
@@ -10,6 +12,7 @@ export type ToolRecord = {
 };
 /** One step of the server's STEM profile (T284) as it ended: its code (step and outcome, never text) and time. */
 export type StemStep = { code: string; ms: number; outcome: string };
+export type { GapAnalysis };
 export type Message = {
   id: string;
   role: "user" | "assistant";
@@ -18,9 +21,10 @@ export type Message = {
   interrupted?: boolean;
   tools?: ToolRecord[];
   report?: string;
+  gap?: GapAnalysis;
   stem?: StemStep[];
 };
-export type Meta = { tools?: ToolRecord[]; report?: string; stem?: StemStep[] };
+export type Meta = { tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; stem?: StemStep[] };
 export type Chat = { id: string; title: string; updatedAt: number; messages: Message[] };
 
 export const textExtensions = [
@@ -132,10 +136,13 @@ export async function streamReply(
         // what the server searched and read for this answer: the whole list so far, the last one wins (the
         // server's extra fields sit directly in the `laris` block)
         const extra = chunk.laris;
-        if (Array.isArray(extra?.server_tools) || typeof extra?.gap_report === "string") {
+        const gap = extra?.gap_analysis;
+        const hasGap = !!gap && typeof gap === "object" && Array.isArray(gap.ranking);
+        if (Array.isArray(extra?.server_tools) || typeof extra?.gap_report === "string" || hasGap) {
           onMeta({
             ...(Array.isArray(extra.server_tools) ? { tools: extra.server_tools } : {}),
             ...(typeof extra.gap_report === "string" ? { report: extra.gap_report } : {}),
+            ...(hasGap ? { gap } : {}),
           });
         }
         // the steps of the STEM profile (T284), shown as they end, as the terminal client shows them
