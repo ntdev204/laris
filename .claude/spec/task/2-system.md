@@ -2329,3 +2329,28 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30, follow-up (owner: "không được bỏ border"). Borders the redesign had dropped are back: the header
   rule, the sidebar header and footer rules, the search box, the user message, every cell of answer and analysis
   tables; the border tokens are a step darker in both schemes.
+
+## Phase 63 — No limit on the papers of a research-gap answer
+
+### T294 — Read every relevant paper found
+- Requirements: SR-C7
+- Depends: T293
+- Deliverables:
+  - Server: `ServerTools::max_calls` is unlimited when `LARIS_SERVER__SERVER_TOOLS_MAX_CALLS` is 0;
+    `LARIS_SERVER__SERVER_TOOLS_GAP_PAPERS` may be 0 and then never tells the model to run the analysis; a workflow
+    accepts `max_steps = 0` and its prompt says there is no step limit; unit tests
+    `zero_calls_and_zero_papers_mean_no_limit`, `a_step_limit_of_zero_means_none_and_the_prompt_says_so`
+  - Policy 2.2.0 (owner-approved in the request): workflow `research-gap` 1.6.0 with `max_steps = 0`: read every
+    relevant paper the searches return, search again with new queries while they bring new papers, analyse once the
+    collection is done (formerly "stop once 5 to 8 papers are read", "aim for 5 to 15"); lock refreshed
+  - Deployment: `docker/compose.web-tools.yaml` defaults both server-tool limits to 0; `docker/laris.env.example`
+    documents them and the model budgets; the owner's `docker/laris.env` (outside Git) sets
+    `LARIS_CHAT_MAX_INPUT_TOKENS=0` (all context the reply leaves) and `LARIS_CHAT_MAX_NEW_TOKENS=8192`
+- Validation:
+  - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`
+- Status: done
+- Note: 2026-11-30 (owner: "không giới hạn số bài đọc"). The demo answer of T293 analysed 3 papers because the server
+  asked for the analysis once 4 were registered (`GAP_PAPERS` 4) and the workflow said 5 to 8. OCR is not part of it:
+  the server image has no PDF programs, so the server tools read PDFs with the built-in reader only (`vault.ocr` off
+  in `server_tools::context`); a scanned PDF found by a search stays unread and goes to "Not read". OCR stays in the
+  terminal client (T261). A longer collection takes longer: each paper read is one extraction call of the model.

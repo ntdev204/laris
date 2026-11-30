@@ -257,7 +257,7 @@ impl PolicyConfig {
                     reason: "expected a number from 0 to 1",
                 })?;
         }
-        if let Some(n) = number("LARIS_SERVER__SERVER_TOOLS_GAP_PAPERS", 1)? {
+        if let Some(n) = number("LARIS_SERVER__SERVER_TOOLS_GAP_PAPERS", 0)? {
             cfg.server_tools.gap_papers = n;
         }
         if let Some(n) = number("LARIS_SERVER__SERVER_TOOLS_RESULT_CHARS", 200)? {
