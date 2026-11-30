@@ -5,7 +5,7 @@ use crate::log::{LogSink, RequestScope};
 use crate::stall::StallGuard;
 use crate::trace::TraceSink;
 use axum::body::Body;
-use axum::http::{HeaderValue, Request, Response};
+use axum::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use hyper::body::Incoming;
 use hyper::service::Service;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -86,6 +86,38 @@ impl Service<Request<Incoming>> for Conn {
                         .map(|t| t.clone() as Arc<dyn TraceSink>),
                 ),
             );
+            // a browser on an allowed web origin calls the server directly (T306); others get no CORS headers
+            let origin = request
+                .headers()
+                .get(header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .filter(|o| shared.state.config.cors_origins.iter().any(|a| a == o))
+                .and_then(|o| HeaderValue::from_str(o).ok());
+            if let Some(origin) = &origin
+                && request.method() == Method::OPTIONS
+            {
+                scope.set_route("preflight");
+                scope.finish(204, None);
+                let mut response = Response::new(Body::empty());
+                *response.status_mut() = StatusCode::NO_CONTENT;
+                let h = response.headers_mut();
+                allow(h, origin);
+                h.insert(
+                    header::ACCESS_CONTROL_ALLOW_METHODS,
+                    HeaderValue::from_static("GET, POST, OPTIONS"),
+                );
+                h.insert(
+                    header::ACCESS_CONTROL_ALLOW_HEADERS,
+                    HeaderValue::from_static(
+                        "authorization, content-type, accept, x-laris-protocol",
+                    ),
+                );
+                h.insert(
+                    header::ACCESS_CONTROL_MAX_AGE,
+                    HeaderValue::from_static("600"),
+                );
+                return Ok(response);
+            }
             request.extensions_mut().insert(scope.clone());
             let mut abandoned = Abandoned(scope.clone(), false);
             let result = inner.call(request).await;
@@ -100,9 +132,22 @@ impl Service<Request<Incoming>> for Conn {
             if let Ok(v) = HeaderValue::from_str(&id) {
                 response.headers_mut().insert("x-request-id", v);
             }
+            if let Some(origin) = &origin {
+                allow(response.headers_mut(), origin);
+            }
             Ok(response)
         })
     }
+}
+
+/// The CORS headers of an allowed origin: that origin alone, never `*`, and no cookies (the key is a header).
+fn allow(h: &mut axum::http::HeaderMap, origin: &HeaderValue) {
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+    h.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("x-request-id"),
+    );
+    h.append(header::VARY, HeaderValue::from_static("Origin"));
 }
 
 /// Serves on `listener` until `shutdown` completes, then waits up to the configured grace for open connections.

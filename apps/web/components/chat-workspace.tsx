@@ -200,15 +200,15 @@ function Reply({ message, live: running }: {
   );
 }
 
-export function ChatWorkspace({ maxRequestBytes }: { maxRequestBytes: number }) {
+export function ChatWorkspace({ maxRequestBytes, chatUrl }: { maxRequestBytes: number; chatUrl: string }) {
   return (
     <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
-      <Workspace maxRequestBytes={maxRequestBytes} />
+      <Workspace maxRequestBytes={maxRequestBytes} chatUrl={chatUrl} />
     </SidebarProvider>
   );
 }
 
-function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
+function Workspace({ maxRequestBytes, chatUrl }: { maxRequestBytes: number; chatUrl: string }) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -329,10 +329,13 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
     let summaries: PaperSummary[] | undefined;
     let stem: StemStep[] | undefined;
     try {
-      const headers = new Headers({ "Content-Type": "application/json" });
+      // straight to the server (T306): no proxy in between cuts an answer that thinks for long
+      const headers = new Headers({
+        "Content-Type": "application/json", Accept: "text/event-stream", "X-Laris-Protocol": "2",
+      });
       if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
-      const response = await fetch("/api/chat", {
-        method: "POST", headers, body: requestBody, signal: abort.signal,
+      const response = await fetch(chatUrl, {
+        method: "POST", headers, body: requestBody, signal: abort.signal, cache: "no-store", redirect: "error",
       });
       await streamReply(response, (delta) => {
         text += delta;

@@ -112,3 +112,26 @@ fn database_url_comes_from_a_secret_file_and_a_direct_value_wins() {
     assert!(err.contains("DATABASE_URL_FILE") && !err.contains("none"));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn cors_origins_are_exact_origins() {
+    let base = [("LARIS_SERVER__BIND", "127.0.0.1:9000")];
+    let with = |v: &str| {
+        let mut e = env(&base);
+        e.insert("LARIS_SERVER__CORS_ORIGINS".to_owned(), v.to_owned());
+        ServerConfig::from_env(&e)
+    };
+    let c = with("https://chat.example.org/, http://localhost:3100").unwrap();
+    assert_eq!(
+        c.cors_origins,
+        ["https://chat.example.org", "http://localhost:3100"]
+    );
+    for bad in [
+        "*",
+        "chat.example.org",
+        "https://chat.example.org/path",
+        "https://*.example.org",
+    ] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+}

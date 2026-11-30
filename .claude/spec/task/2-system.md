@@ -2590,3 +2590,21 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30. The web showed "Máy chủ chưa trả về nội dung phản hồi" on research-gap questions: the server
   traces held two answers of 65-69 s with 0 characters, outcome ok. A test question ran 831 s, 87 tool calls, and
   ended on `stream_idle` with no text.
+
+### T306 — The web client sends chats straight to the server, with CORS
+- Requirements: SR-C7
+- Depends: T305
+- Deliverables:
+  - `laris-server`: `LARIS_SERVER__CORS_ORIGINS` (comma-separated exact origins, empty by default); a preflight
+    from an allowed origin is answered 204 with the methods and headers of the API, every answer to it carries
+    `Access-Control-Allow-Origin` with that origin alone (never `*`, no credentials); another origin gets no CORS
+    header. Tests in `tests/api.rs` and `tests/config.rs`
+  - Docker: `LARIS_CORS_ORIGINS` (compose, `laris.env.example`, `laris.sh`)
+  - Web: the page passes `chatEndpoint()` (`LARIS_SERVER_URL` + `/v1/laris/chat`, else `/api/chat`) and the browser
+    posts the chat there with `X-Laris-Protocol: 2`; test in `lib/chat.test.ts`; README
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+  `npm test`, typecheck, build; live: a chat from the Vercel page goes to the server and streams
+- Status: done
+- Note: 2026-11-30 (owner: "được phép lộ địa chỉ server, nhưng thêm cors"). Vercel Hobby ends a function at 300 s,
+  so `/api/chat` cut answers that think longer (the research-gap test ran 332 s); the server address is now
+  visible to the page's users, the key stays in their browser.
