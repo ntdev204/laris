@@ -47,7 +47,7 @@ pub struct Workflow {
     pub triggers: Vec<String>,
     /// The only tools a turn under this workflow may offer.
     pub allowed_tools: Vec<String>,
-    /// Step budget (1 to 10).
+    /// Step budget (1 to 10), or 0 for none: the workflow ends when its phases are done (T294).
     pub max_steps: u32,
     /// Whether the answer must cite.
     pub require_citations: bool,
@@ -120,8 +120,8 @@ impl Workflow {
             None => 6,
             Some(v) => v
                 .as_u64()
-                .filter(|n| (1..=10).contains(n))
-                .ok_or("max_steps must be 1 to 10")? as u32,
+                .filter(|n| (0..=10).contains(n))
+                .ok_or("max_steps must be 0 (no limit) to 10")? as u32,
         };
         let approval = match text(map, "approval")?.as_str() {
             "" | "inherit" => "inherit".to_owned(),
@@ -179,11 +179,18 @@ impl Workflow {
                 "Workflow: {} (v{}) — {}",
                 self.name, self.version, self.description
             ),
-            format!(
-                "Allowed tools: {}. Step limit: {}.",
-                self.allowed_tools.join(", "),
-                self.max_steps
-            ),
+            if self.max_steps == 0 {
+                format!(
+                    "Allowed tools: {}. No step limit: go on until the phases are done.",
+                    self.allowed_tools.join(", ")
+                )
+            } else {
+                format!(
+                    "Allowed tools: {}. Step limit: {}.",
+                    self.allowed_tools.join(", "),
+                    self.max_steps
+                )
+            },
             "Follow the phases in order; do not call a tool outside the allowed list.".to_owned(),
         ];
         for (number, phase) in self.phases.iter().enumerate() {
@@ -304,5 +311,34 @@ impl Workflows {
     /// Whether there are none.
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workflow(max_steps: u64) -> Result<Workflow, String> {
+        let value = serde_json::json!({
+            "name": "research-gap",
+            "description": "Read every paper found and propose research gaps.",
+            "triggers": ["research gap"],
+            "allowed_tools": ["PaperSearch", "WebFetch"],
+            "max_steps": max_steps,
+            "phases": [{"id": "collect", "goal": "Read every relevant paper.", "instructions": "", "exit": ""}],
+        });
+        Workflow::from_value("research-gap", &value)
+    }
+
+    #[test]
+    fn a_step_limit_of_zero_means_none_and_the_prompt_says_so() {
+        let open = workflow(0).unwrap();
+        assert_eq!(open.max_steps, 0);
+        let prompt = open.render("find research gaps", 4000);
+        assert!(prompt.contains("No step limit"), "{prompt}");
+        assert!(!prompt.contains("Step limit: 0"), "{prompt}");
+        let capped = workflow(6).unwrap().render("find research gaps", 4000);
+        assert!(capped.contains("Step limit: 6."), "{capped}");
+        assert!(workflow(11).is_err());
     }
 }

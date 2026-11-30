@@ -30,11 +30,11 @@ const DOCUMENT_CHARS: u64 = 200_000;
 pub struct ServerToolSettings {
     /// Offer the tools at all.
     pub enabled: bool,
-    /// Most calls in one answer.
+    /// Most calls in one answer; 0 for no limit (T294).
     pub max_calls: usize,
     /// Most characters of one result given to the model.
     pub result_chars: usize,
-    /// Papers registered after which the model is told to run the research-gap analysis.
+    /// Papers registered after which the model is told to run the research-gap analysis; 0 never tells it (T294).
     pub gap_papers: usize,
     /// Word overlap (token F1) of two titles above which two documents are one paper (an archive's and a
     /// publisher's copy).
@@ -321,14 +321,17 @@ impl ServerTools {
         self.settings.same_title
     }
 
-    /// Papers after which the model is told to run the analysis.
+    /// Papers after which the model is told to run the analysis; 0 never.
     pub fn gap_papers(&self) -> usize {
         self.settings.gap_papers
     }
 
-    /// Most calls in one answer.
+    /// Most calls in one answer; `usize::MAX` when the setting is 0 (no limit).
     pub fn max_calls(&self) -> usize {
-        self.settings.max_calls
+        match self.settings.max_calls {
+            0 => usize::MAX,
+            n => n,
+        }
     }
 
     /// Runs `name` with the JSON `arguments`.
@@ -457,6 +460,21 @@ mod tests {
         })
         .unwrap()
         .unwrap()
+    }
+
+    #[test]
+    fn zero_calls_and_zero_papers_mean_no_limit() {
+        let open = ServerTools::new(ServerToolSettings {
+            enabled: true,
+            max_calls: 0,
+            gap_papers: 0,
+            ..ServerToolSettings::default()
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(open.max_calls(), usize::MAX);
+        assert_eq!(open.gap_papers(), 0);
+        assert_eq!(tools().max_calls(), 12);
     }
 
     #[test]

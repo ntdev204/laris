@@ -1,9 +1,9 @@
 name = "research-gap"
-version = "1.5.0"
+version = "1.6.0"
 description = "From PDFs, a folder of PDFs or keywords: read the papers, build what they know, and propose research gaps with evidence."
 triggers = ["find research gaps", "research gap", "khoảng trống nghiên cứu", "tìm gap"]
 allowed_tools = ["PaperSearch", "WebSearch", "WebFetch", "analyze_research_gaps", "Glob", "Read", "ingest_document", "search_corpus", "Write", "update_plan"]
-max_steps = 10
+max_steps = 0
 require_citations = true
 approval = "ask"
 output_sections = ["Paper register", "What is known", "Conflicts", "Research gaps", "Not read", "Sources"]
@@ -18,8 +18,11 @@ files the user attached are already registered as P1, P2, .... Otherwise use Glo
 name to cite and `origin` is the file. For keywords, call PaperSearch with two or three different queries, one after
 the other; its `abstract` is the paper's abstract. Then WebFetch the `pdf_url` of the most relevant papers (a PDF is read
 as text); that address is the origin. When it is refused, try its `other_pdf_urls`; when none can be read, use the
-abstract from PaperSearch and say so. Stop searching once 5 to 8 papers are read and go on to the next phase. Call one tool at a time and read its result before the next call. Fetch only an
-address that a search result or the user gave: never write an address yourself. Aim for 5 to 15 papers; never fetch the same address
+abstract from PaperSearch and say so. There is no limit on the number of papers: read every relevant paper the
+searches return that can be read, and search again with new queries (synonyms, sub-topics, the methods and datasets
+the papers name) as long as they bring relevant papers not yet read; go on to the next phase only when a new search
+brings no relevant paper that is not read yet. Call one tool at a time and read its result before the next call. Fetch only an
+address that a search result or the user gave: never write an address yourself. Never fetch the same address
 twice. Keep the id table (Pn, title, origin, cite_as) and use these ids everywhere after this step.
 A paper that cannot be read goes to "Not read" with the reason; never fill it in from memory.
 """
@@ -30,7 +33,7 @@ id = "extract"
 goal = "For each paper id read its abstract, introduction, methods, results, limitations and future work, and record them under that id."
 instructions = """
 When analyze_research_gaps is offered, do not extract by hand: every paper you WebFetch is registered (its result
-says "Registered as Pn") and extracted by the server. Once 5 to 8 papers are registered, call analyze_research_gaps
+says "Registered as Pn") and extracted by the server. Once the collection is done (every relevant paper found is read), call analyze_research_gaps
 once with the question and 2 to 8 concepts per facet (method, setting, issue), each with the words that mark it in
 the papers, then go to the report. Otherwise use search_corpus (for example "limitations", "future work", "we did not", "remains unclear") to find those passages in
 the ingested papers; for fetched pages use the text you already have. Record per paper id: problem, method, data or

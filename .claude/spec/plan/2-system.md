@@ -208,3 +208,14 @@ Exit criteria:
 - The sidebar has no shared research-gap entry; the layout works on desktop and mobile widths, light and dark.
 - Policy 2.1.0 asks for complete, structured answers and puts deliverables in the chat; the lock is refreshed.
 Status: done 2026-11-30 (T293).
+
+### Phase 63 — No limit on the papers of a research-gap answer
+Goal: a research-gap answer reads every relevant paper its searches find instead of stopping at a fixed count. Owner
+direction 2026-11-30 (T294, D73).
+Tasks: T294
+Exit criteria:
+- No server count stops the collection: search and read calls and the early analysis prompt are off by default (0).
+- The `research-gap` workflow asks for every relevant paper and new searches while they bring new papers; a workflow
+  may declare no step limit (`max_steps = 0`).
+- The prompt budget is the whole context the reply leaves.
+Status: done 2026-11-30 (T294).

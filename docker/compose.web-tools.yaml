@@ -8,8 +8,8 @@ services:
   server:
     environment:
       LARIS_SERVER__SERVER_TOOLS: "true"
-      LARIS_SERVER__SERVER_TOOLS_MAX_CALLS: ${LARIS_SERVER_TOOLS_MAX_CALLS:-12}      # tool calls in one answer
-      LARIS_SERVER__SERVER_TOOLS_GAP_PAPERS: ${LARIS_SERVER_TOOLS_GAP_PAPERS:-4}   # papers, then the gap analysis
+      LARIS_SERVER__SERVER_TOOLS_MAX_CALLS: ${LARIS_SERVER_TOOLS_MAX_CALLS:-0}      # tool calls in one answer; 0: no limit (T294)
+      LARIS_SERVER__SERVER_TOOLS_GAP_PAPERS: ${LARIS_SERVER_TOOLS_GAP_PAPERS:-0}   # papers, then the gap analysis; 0: the model reads all it finds
       LARIS_SERVER__SERVER_TOOLS_RESULT_CHARS: ${LARIS_SERVER_TOOLS_RESULT_CHARS:-4000}   # of one result, for the model
       # a step that reads a paper and extracts it takes one model call: longer than the default 120 s of silence
       LARIS_SERVER__STREAM_IDLE_MS: ${LARIS_STREAM_IDLE_MS:-300000}

@@ -949,12 +949,9 @@ impl Run {
                 r.limitations.len(),
                 r.future_work.len(),
                 self.library.papers.len(),
-                if self
-                    .policy
-                    .server_tools
-                    .as_ref()
-                    .is_some_and(|t| self.library.papers.len() >= t.gap_papers())
-                {
+                if self.policy.server_tools.as_ref().is_some_and(
+                    |t| t.gap_papers() > 0 && self.library.papers.len() >= t.gap_papers()
+                ) {
                     format!("; that is enough: call {GAP_TOOL} next.")
                 } else {
                     ".".to_owned()
