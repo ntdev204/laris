@@ -133,7 +133,7 @@
 }
 
 .user-message {
-  @apply min-w-0 max-w-[85%] rounded-3xl bg-secondary px-4 py-2.5 text-base leading-7;
+  @apply min-w-0 max-w-[80%] rounded-3xl bg-secondary px-4 py-2.5 text-base leading-7;
 }
 
 .thinking {
@@ -235,7 +235,10 @@
 
 .markdown {
   @apply text-base leading-7;
-  overflow-wrap: anywhere;
+  /* wrap between words; only a word longer than the line (a URL, a hash) is broken */
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: manual;
 }
 
 .markdown > * + * {

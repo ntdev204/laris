@@ -2321,3 +2321,8 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   tôi cần dài; phần trang tìm khoảng trống nghiên cứu vẫn đúng nhưng không nên thành 1 trang dùng chung"). Answer
   length follows the policy prompt; no token cap of chat turns changed. Older chats keep their report and show it in
   the panel's report tab.
+- Note: 2026-11-30, follow-up (owner: "lúc đầu thì giữ height như hiện tại, nhưng khi có chat đầu tiên thì giảm height
+  như claude hoặc gpt; xuống dòng không được cắt chữ và khung response nên rộng thêm tí"). The composer keeps its tall
+  form before the first message and becomes one line in a chat (attach and send beside the text, growing as typed);
+  the conversation column is `max-w-4xl` (was `3xl`); text wraps between words (`overflow-wrap: break-word`, was
+  `anywhere`), and suggestion hints and panel labels are no longer truncated.
