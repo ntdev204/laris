@@ -6,6 +6,31 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### Changed (breaking)
+- **Client tools and server tools (T298, ADR-027):** the tools follow Claude's split and names. Client tools on the
+  user's machine: `str_replace_based_edit_tool` (view, create, str_replace, insert), `bash`, `memory` (`/memories`),
+  plus `glob`, `grep`, `now`, `use_skill`. Server tools for every client: `web_search` (the deployment's SearXNG),
+  `web_fetch` (honest `User-Agent` with a contact, robots.txt, pacing, cache, blocked domains), `paper_search`,
+  `code_execution` (sandbox without network) and `advisor` (the served model reasoning over the conversation). The old
+  names (`Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `WebFetch`, `WebSearch`, `PaperSearch`, `save_memory`) are
+  gone: permission rules such as `Read(...)` or `Bash(...)` must be written with the new names. Policy 2.6.0.
+
+### Added
+- **Semantic Scholar (T299):** `paper_search` asks Semantic Scholar first when the server holds its API key (Docker
+  secret `semantic_scholar_key`), and OpenAlex otherwise or when it fails.
+- **Playwright (T299-T301):** `web_fetch` reads pages built by scripts through a Playwright browser container; the
+  `browser_*` tools run on the server for every client by default (one browser session per answer, every address
+  checked), and a terminal may bring its own Playwright MCP browser instead.
+- **Research gaps in the chat (T293-T297, T302):** the analysis inside the answer, a summary file per paper, every
+  paper found is read, an answer never ends empty at the step limit, the paper's title as heading, a files panel and
+  a clickable knowledge graph.
+- The model is qualified (T292, D71).
+
+### Fixed
+- The Docker server starts with the server tools on (a `/tmp` tmpfs); browser pages reach the model whole (T303).
+
 ## [1.7.1] - 2026-11-27
 
 ### Added
