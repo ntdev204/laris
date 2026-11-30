@@ -118,13 +118,8 @@ impl Library {
             // the works index's title is the paper's; a PDF's own is often a file name or empty
             doc.title.clone_from(known);
         }
-        let title = doc.title.trim();
         if doc.text.split_whitespace().count() < 200
-            || self.papers.iter().any(|p| {
-                p.origin == doc.origin
-                    || (!title.is_empty()
-                        && laris_gap::text::token_f1(&p.title, title) >= same_title)
-            })
+            || self.known(&doc.origin, &doc.title, same_title)
         {
             return None;
         }
@@ -145,6 +140,41 @@ impl Library {
         Some(id)
     }
 
+    /// Whether a paper at `origin` titled `title` is already in: the same address, the same arXiv id (an attached
+    /// `2401.00396v2.pdf` and an address ending in `2401.00396` are one paper, T297) or a title whose word overlap is `same_title` or more.
+    pub fn known(&self, origin: &str, title: &str, same_title: f64) -> bool {
+        let title = self.titles.get(origin).map_or(title, String::as_str).trim();
+        let arxiv = arxiv_id(origin);
+        self.papers.iter().any(|p| {
+            p.origin == origin
+                || (arxiv.is_some() && arxiv_id(&p.origin) == arxiv)
+                || (!title.is_empty() && laris_gap::text::token_f1(&p.title, title) >= same_title)
+        })
+    }
+
+    /// The papers the searches of this answer found (`PaperSearch` sources, in order) that are not read yet (T297).
+    pub fn unread(&self, records: &[Value], same_title: f64) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for r in records.iter().filter(|r| r["name"] == "PaperSearch") {
+            for s in r["sources"].as_array().into_iter().flatten() {
+                let Some(url) = s["url"].as_str().filter(|u| u.starts_with("http")) else {
+                    continue;
+                };
+                let title = s["title"].as_str().unwrap_or_default();
+                let fetched = records
+                    .iter()
+                    .any(|f| f["name"] == "WebFetch" && f["input"] == url);
+                let twice = out
+                    .iter()
+                    .any(|u| u == url || (arxiv_id(url).is_some() && arxiv_id(u) == arxiv_id(url)));
+                if !fetched && !twice && !self.known(url, title, same_title) {
+                    out.push(url.to_owned());
+                }
+            }
+        }
+        out
+    }
+
     /// The papers that have no record yet.
     pub fn unextracted(&self) -> Vec<laris_gap::Paper> {
         self.papers
@@ -153,6 +183,23 @@ impl Library {
             .cloned()
             .collect()
     }
+}
+
+/// The arXiv id in an address or file name (`2401.00396` of `.../pdf/2401.00396v2` or `2401.00396v2.pdf`), whatever the site.
+pub fn arxiv_id(text: &str) -> Option<String> {
+    let b = text.as_bytes();
+    (0..b.len().saturating_sub(8)).find_map(|i| {
+        let digits =
+            |r: std::ops::Range<usize>| r.clone().all(|j| b.get(j).is_some_and(u8::is_ascii_digit));
+        let before = i == 0 || !b[i - 1].is_ascii_digit();
+        if !before || !digits(i..i + 4) || b.get(i + 4) != Some(&b'.') {
+            return None;
+        }
+        let n = (i + 5..b.len())
+            .take_while(|&j| b[j].is_ascii_digit())
+            .count();
+        (4..=5).contains(&n).then(|| text[i..i + 5 + n].to_owned())
+    })
 }
 
 /// The schema of [`GAP_TOOL`].
@@ -584,6 +631,39 @@ mod tests {
             "the same title from another address"
         );
         assert_eq!(lib.unextracted().len(), 1);
+    }
+
+    #[test]
+    fn an_attached_arxiv_paper_is_not_read_again_and_the_unread_are_listed() {
+        assert_eq!(arxiv_id("2401.00396v2.pdf").as_deref(), Some("2401.00396"));
+        assert_eq!(
+            arxiv_id("https://papers.example.org/pdf/2502.17125").as_deref(),
+            Some("2502.17125")
+        );
+        assert_eq!(arxiv_id("https://a.org/12345.678"), None);
+        let mut lib = Library::default();
+        let attached = Document {
+            origin: "2401.00396v2.pdf".into(),
+            title: String::new(),
+            text: "word ".repeat(300),
+            read_by: "attachment".into(),
+        };
+        assert_eq!(lib.add(attached, 0.9).as_deref(), Some("P1"));
+        let records = vec![
+            json!({"name": "PaperSearch", "sources": [
+                {"title": "RAGTruth", "url": "https://papers.example.org/pdf/2401.00396"},
+                {"title": "LettuceDetect", "url": "https://papers.example.org/pdf/2502.17125"},
+                {"title": "ReDeEP", "url": "https://papers.example.org/pdf/2410.11414"}]}),
+            json!({"name": "PaperSearch", "sources": [
+                {"title": "LettuceDetect", "url": "https://papers.example.org/pdf/2502.17125v2"}]}),
+            json!({"name": "WebFetch", "input": "https://papers.example.org/pdf/2410.11414", "sources": []}),
+            json!({"name": "WebSearch", "sources": [{"title": "A blog", "url": "https://blog.example/x"}]}),
+        ];
+        assert_eq!(
+            lib.unread(&records, 0.9),
+            vec!["https://papers.example.org/pdf/2502.17125".to_owned()],
+            "the attachment, the fetched one, a second copy and web pages are left out"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

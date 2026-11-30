@@ -202,7 +202,13 @@ fn p2_request(request: ChatRequest, model_name: &str) -> ModelChatRequest {
         tools: request.tools,
         temperature,
         stream: true,
-        extra: serde_json::Map::new(),
+        // the server's own forcing of a tool call (T297); nothing else of a client's request goes to the model
+        extra: request
+            .extra
+            .get("tool_choice")
+            .filter(|c| c.is_string())
+            .map(|c| serde_json::Map::from_iter([("tool_choice".to_owned(), c.clone())]))
+            .unwrap_or_default(),
     }
 }
 

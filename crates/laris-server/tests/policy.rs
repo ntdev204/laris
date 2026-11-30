@@ -1299,6 +1299,13 @@ impl Backend for Steps {
 fn stepped(
     scripts: Vec<Vec<Result<ChatResponseChunk, StreamFailure>>>,
 ) -> (PolicyGateway, Seen, Arc<MemoryReasoning>) {
+    stepped_with(load(&[]), scripts)
+}
+
+fn stepped_with(
+    policy: Arc<Policy>,
+    scripts: Vec<Vec<Result<ChatResponseChunk, StreamFailure>>>,
+) -> (PolicyGateway, Seen, Arc<MemoryReasoning>) {
     let seen = Seen::default();
     let sink = Arc::new(MemoryReasoning::new(10));
     let model = Steps {
@@ -1306,7 +1313,7 @@ fn stepped(
         seen: seen.clone(),
     };
     (
-        PolicyGateway::new(load(&[]), Arc::new(model), sink.clone()),
+        PolicyGateway::new(policy, Arc::new(model), sink.clone()),
         seen,
         sink,
     )
@@ -2174,4 +2181,78 @@ async fn the_research_gap_analysis_runs_on_the_papers_of_the_answer() {
     assert!(user.contains("Summary file P1.md"), "{user}");
     // the analysis gives the model every summary file again before the report
     assert!(text.contains("### P1.md"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_research_gap_answer_never_ends_before_its_analysis() {
+    let mut cfg = config(&repo());
+    cfg.server_tools.enabled = true;
+    let policy = Arc::new(Policy::load(&cfg, std::iter::empty(), None).expect("the policy loads"));
+    let args = json!({"question": "What are the gaps in probe-based hallucination detection?",
+        "concepts": {"method": {"Probing": ["probe", "probing"]}, "setting": {"QA": ["question answering"]},
+                     "issue": {"Generalization": ["generalize", "generalization"]}}});
+    let call = json!({"index": 0, "id": "call_1", "type": "function",
+                      "function": {"name": "analyze_research_gaps", "arguments": args.to_string()}});
+    let (gw, seen, _) = stepped_with(
+        policy,
+        vec![
+            // the attachment: its extraction, then its summary file (T295)
+            vec![Ok(text("{}")), Ok(stop())],
+            vec![
+                Ok(text(
+                    "# P1: probe\n## Limitations\nThe probe does not generalize.",
+                )),
+                Ok(stop()),
+            ],
+            // the model would end at once, without the analysis
+            vec![Ok(text("EARLY ANSWER WITHOUT TABLES")), Ok(stop())],
+            // asked again with the analysis alone, it calls it
+            vec![
+                Ok(chunk(json!({"tool_calls": [call]}), None)),
+                Ok(chunk(json!({}), Some("tool_calls"))),
+            ],
+            vec![Ok(text("FINAL ANSWER")), Ok(stop())],
+        ],
+    );
+    let paper = "Abstract. We train a probe on hidden states for question answering. ".repeat(40)
+        + "Limitations. Our probe does not generalize to other domains.";
+    let got = ask(
+        &gw,
+        json!({"messages": [{"role": "user", "content":
+                   format!("tìm khoảng trống nghiên cứu trong bài đính kèm\n\nTệp đính kèm \"probe.pdf\":\n{paper}")}],
+               "laris": {"kind": "turn", "session_id": "s", "documents": [{"name": "probe.pdf", "text": paper}]},
+               "tool_choice": "required"}),
+    )
+    .await;
+    let sent = seen.lock().unwrap().clone();
+    // a client cannot force a tool call; the first main step has none forced
+    let main = sent
+        .iter()
+        .find(|r| !r.tools.is_empty())
+        .expect("the main step");
+    assert!(!main.extra.contains_key("tool_choice"));
+    // the server asked for the analysis with that tool alone, forced, after naming the papers read
+    let forced = sent
+        .iter()
+        .find(|r| r.extra.get("tool_choice") == Some(&json!("required")))
+        .expect("the analysis was asked for");
+    let names: Vec<&str> = forced
+        .tools
+        .iter()
+        .map(|t| t.function.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["analyze_research_gaps"]);
+    let last = forced.messages.last().unwrap();
+    let note = match &last.content {
+        Some(laris_protocol::chat::Content::Text(t)) => t.clone(),
+        _ => String::new(),
+    };
+    assert!(note.contains("- P1:"), "{note}");
+    // the early text never reached the client; the analysis and the final answer did
+    assert!(!got.wire.contains("EARLY ANSWER"), "{}", got.wire);
+    assert!(got.text.contains("FINAL ANSWER"), "{}", got.text);
+    assert!(got.wire.contains("\"gap_analysis\""));
+    // after the analysis the answer has no tools and nothing forced
+    let after = sent.last().unwrap();
+    assert!(after.tools.is_empty() && !after.extra.contains_key("tool_choice"));
 }

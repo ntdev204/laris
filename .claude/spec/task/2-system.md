@@ -2399,3 +2399,25 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30. Found in the T295 demo: 1 attachment, 19 searches and fetches, 9 papers summarised, two analyses;
   the second analysis took a step that was never earned, and the answer ended with no text ("Máy chủ chưa trả về nội
   dung phản hồi").
+
+### T297 — Every paper found is read and the analysis always runs
+- Requirements: SR-C7
+- Depends: T296
+- Deliverables:
+  - Server (`policy/gateway.rs`): under the research-gap workflow a step's output is held until it shows whether it
+    ends the answer before the analysis; then its text is dropped, the server reads each `PaperSearch` result not yet
+    read (`Library::unread`, as a WebFetch, one per turn so the client sees it) and asks for `analyze_research_gaps`
+    with that tool alone and `tool_choice: required` (once); after the analysis the answer has no tools
+  - Server (`policy/server_tools.rs`): `Library::known` also matches an arXiv id in an address or a file name, so an
+    attached paper is not read again from the web; `arxiv_id`
+  - Server (`model.rs`): `tool_choice` reaches the model only when the server sets it; a client's is dropped
+  - The analysis sent to the client carries `tags`, `edges` and `concepts`
+  - Web (`components/gap/gap-panel.tsx`, `lib/gap-view.ts`): tabs Khái niệm (concept × paper matrix), Liên kết tri thức
+    (links by paper and relation), Xếp hạng (score parts); the papers tab shows each record
+  - Tests: `a_research_gap_answer_never_ends_before_its_analysis`,
+    `an_attached_arxiv_paper_is_not_read_again_and_the_unread_are_listed`, `lib/gap-view.test.ts`
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`,
+  `npm test`, `tsc --noEmit`
+- Status: done
+- Note: 2026-11-30. Found in the visible-Chrome demo after T296: 4 searches, 5 papers summarised (one of them the
+  attachment again from arXiv), 5 found papers left "not read", no analysis call, so no tables in the chat.
