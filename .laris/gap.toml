@@ -1,7 +1,7 @@
 # Research gaps (laris-gap, T272): the policy of the server's gap routes. Every number and word the analysis uses
 # is here; the code holds none. Covered by integrity.toml: change it only with the owner's approval, then
 # `laris-server policy lock`.
-version = "1.2.0"
+version = "1.3.0"
 
 limitation_cues = [
   "\\blimitation", "\\bfuture (work|research|direction)", "\\bwe (plan|intend|leave|hope) to\\b", "left (for|to) future",
@@ -51,6 +51,10 @@ positive = [
   "\\bhigher (auroc|auc|f1|accuracy|precision|recall)\\b", "\\bin real[- ]time\\b", "\\bsuccessfully\\b",
 ]
 
+# 1.3.0 (2026-11-30, T295): [reading] and prompts.summary: in a chat every paper read is also summarised from its
+# abstract, introduction, results, limitations and future work, in that order; the summary replaces the paper's text
+# in the conversation and the model reasons from the summaries after the analysis.
+
 # 1.2.0 (2026-11-23): [conflict] above, for the chat tool `analyze_research_gaps`; the topic files' own cues and
 # every other value are as in 1.1.0.
 
@@ -77,6 +81,20 @@ context_chars = 36000
 rag_passages = 14
 passage_chars = 800
 
+# How a paper is read for its summary in a chat (T295): these sections in this order, a missing one taken from the
+# first of its fallbacks the paper has, then the sentences with a limitation cue from the other sections.
+[reading]
+sections = ["abstract", "introduction", "results", "limitations", "future_work"]
+section_chars = 4000
+cue_chars = 2500
+summary_chars = 2500
+
+[reading.fallback]
+abstract = ["front"]
+results = ["experiments", "discussion", "conclusion"]
+limitations = ["discussion", "conclusion"]
+future_work = ["conclusion", "discussion"]
+
 [prompts]
 extract = """You read one scientific paper (excerpts below, each block headed by its section).
 Return ONLY a JSON object with these keys:
@@ -94,6 +112,27 @@ The answer has exactly this shape:
 {"problem": "...", "method": "...", "setting": "...", "result": "...",
  "limitations": [{"text": "...", "quote": "..."}],
  "future_work": [{"text": "...", "quote": "..."}, {"text": "...", "quote": "..."}]}
+
+EXCERPTS:
+{excerpts}"""
+
+summary = """You read one scientific paper, {id}: "{title}". Below are its abstract, introduction, results, limitations
+and future work, in that order; a header says when a section was taken from another one.
+Write a Markdown summary of THIS paper, to be compared later with other papers. Use exactly these headings:
+# {id}: {title}
+## Problem
+## Method
+## Data and setting
+## Results
+(the main results, with the numbers, metrics and datasets the excerpts give)
+## Limitations
+(those the authors state about their own work; after each point, an exact phrase of 5 to 20 words from the excerpts in double quotes)
+## Future work
+(those the authors propose, quoted the same way)
+## Key terms
+(the methods, datasets and issues the paper names, separated by commas)
+Write 150 to 400 words. Use only what the excerpts say; under a heading they do not cover write "not stated".
+Do not judge the paper and do not compare it with other work.
 
 EXCERPTS:
 {excerpts}"""

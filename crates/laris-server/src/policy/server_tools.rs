@@ -87,6 +87,8 @@ pub struct Library {
     pub papers: Vec<laris_gap::Paper>,
     /// Records by paper id.
     pub records: std::collections::BTreeMap<String, Result<laris_gap::Record, String>>,
+    /// The Markdown summary of each paper read (`Pn.md`, T295), by paper id.
+    pub summaries: std::collections::BTreeMap<String, String>,
     years: std::collections::HashMap<String, u32>,
     titles: std::collections::HashMap<String, String>,
 }

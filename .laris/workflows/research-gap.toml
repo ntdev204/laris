@@ -1,5 +1,5 @@
 name = "research-gap"
-version = "1.6.0"
+version = "1.7.0"
 description = "From PDFs, a folder of PDFs or keywords: read the papers, build what they know, and propose research gaps with evidence."
 triggers = ["find research gaps", "research gap", "khoảng trống nghiên cứu", "tìm gap"]
 allowed_tools = ["PaperSearch", "WebSearch", "WebFetch", "analyze_research_gaps", "Glob", "Read", "ingest_document", "search_corpus", "Write", "update_plan"]
@@ -33,7 +33,9 @@ id = "extract"
 goal = "For each paper id read its abstract, introduction, methods, results, limitations and future work, and record them under that id."
 instructions = """
 When analyze_research_gaps is offered, do not extract by hand: every paper you WebFetch is registered (its result
-says "Registered as Pn") and extracted by the server. Once the collection is done (every relevant paper found is read), call analyze_research_gaps
+says "Registered as Pn"), extracted and summarised by the server from its abstract, introduction, results, limitations
+and future work. The result is the summary file Pn.md, not the paper's text: rely on the summary and go on to the next
+paper. Files the user attached are read the same way before you start; their summaries stand in their place. Once the collection is done (every relevant paper found is read), call analyze_research_gaps
 once with the question and 2 to 8 concepts per facet (method, setting, issue), each with the words that mark it in
 the papers, then go to the report. Otherwise use search_corpus (for example "limitations", "future work", "we did not", "remains unclear") to find those passages in
 the ingested papers; for fetched pages use the text you already have. Record per paper id: problem, method, data or
@@ -47,7 +49,8 @@ exit = "One record per paper id, each field tagged with its section and, for ing
 id = "synthesise"
 goal = "Combine the records into what the field knows: shared findings, shared methods, and where papers disagree."
 instructions = """
-Compare papers on the same attributes (problem, method, data, result). Write every point with the ids that support it,
+When analyze_research_gaps ran, its result starts with the summary files of every paper read: read them all again
+and reason from them and from the analysis. Compare papers on the same attributes (problem, method, data, result). Write every point with the ids that support it,
 for example "(P2, P5)". Mark a claim that only one paper makes. Put disagreements between papers, or results that do
 not replicate, under Conflicts.
 """

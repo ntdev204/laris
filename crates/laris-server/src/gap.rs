@@ -206,8 +206,15 @@ pub async fn baseline_route(
     run.await.unwrap_or_else(IntoResponse::into_response)
 }
 
-fn strip_think(text: &str) -> String {
+/// The model's answer without its reasoning: `<think>…</think>` blocks, and everything up to a closing tag that has
+/// no opening one (a reply that starts inside the reasoning).
+pub(crate) fn strip_think(text: &str) -> String {
     let mut t = text.to_owned();
+    if let Some(b) = t.find("</think>")
+        && t.find("<think>").is_none_or(|a| a > b)
+    {
+        t.replace_range(..b + "</think>".len(), "");
+    }
     while let (Some(a), Some(b)) = (t.find("<think>"), t.find("</think>")) {
         if b < a {
             break;

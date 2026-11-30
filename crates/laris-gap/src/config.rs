@@ -41,6 +41,27 @@ pub struct Prompts {
     pub context: String,
     /// Baseline (b): the question with the passages retrieval found. Marks: `{question}`, `{register}`, `{passages}`.
     pub rag: String,
+    /// Per paper in a chat (T295): the Markdown summary of the paper from its reading. Marks: `{id}`, `{title}`,
+    /// `{excerpts}`. Empty: no summary is written.
+    #[serde(default)]
+    pub summary: String,
+}
+
+/// How a paper is read for its summary in a chat (T295): its sections in this order, each from the first of its
+/// fallbacks the paper has, then the sentences with a limitation cue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    /// Canonical section names, in reading order.
+    pub sections: Vec<String>,
+    /// For a section the paper lacks, the sections read in its place, first found wins.
+    #[serde(default)]
+    pub fallback: BTreeMap<String, Vec<String>>,
+    /// Most characters taken from one section.
+    pub section_chars: usize,
+    /// Most characters of limitation-cue sentences from the other sections.
+    pub cue_chars: usize,
+    /// Most characters of one summary given back to the model.
+    pub summary_chars: usize,
 }
 
 /// Limits of what is sent to the model.
@@ -81,6 +102,9 @@ pub struct Settings {
     /// Cue words of rule G2 for a topic that names none (a topic proposed in a chat, T273).
     #[serde(default)]
     pub conflict: ConflictCues,
+    /// How a paper is read for its summary in a chat (T295); absent: no summary.
+    #[serde(default)]
+    pub reading: Option<Reading>,
 }
 
 impl Settings {

@@ -49,6 +49,25 @@ export type GapAnalysis = {
   audit?: Partial<GapAudit>;
 };
 
+/** The summary file of one paper read (T295): written by the model from the paper's abstract, introduction, results,
+ * limitations and future work. */
+export type PaperSummary = {
+  id: string; title: string; origin: string; read_by: string; year?: number | null; summary: string;
+};
+
+/** A file name for a summary: `P3-semantic-illusion.md`. */
+export function summaryFileName(paper: Pick<PaperSummary, "id" | "title">): string {
+  const slug = paper.title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
+  return slug ? `${paper.id}-${slug}.md` : `${paper.id}.md`;
+}
+
+/** All summaries in one Markdown file, in reading order, with where each paper came from. */
+export function allSummaries(summaries: PaperSummary[], title = "Tóm tắt các bài đã đọc"): string {
+  const body = summaries.map((s) => `${s.summary.trim()}\n\n_Nguồn: ${s.origin}${s.year ? ` (${s.year})` : ""}_`);
+  return [`# ${title}`, ...body].join("\n\n---\n\n") + "\n";
+}
+
 /** What each rule finds, in the words of the run page. */
 export const ruleLabels: Record<string, string> = {
   G1: "Hạn chế lặp lại",

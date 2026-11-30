@@ -2354,3 +2354,33 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   the server image has no PDF programs, so the server tools read PDFs with the built-in reader only (`vault.ocr` off
   in `server_tools::context`); a scanned PDF found by a search stays unread and goes to "Not read". OCR stays in the
   terminal client (T261). A longer collection takes longer: each paper read is one extraction call of the model.
+
+### T295 — A summary file per paper, read in order, compacted into the conversation
+- Requirements: SR-C7
+- Depends: T294
+- Deliverables:
+  - `laris-gap`: `config::Reading` (`sections`, `fallback`, `section_chars`, `cue_chars`, `summary_chars`) and
+    `Prompts::summary` (both optional); `extract::reading` reads the sections in the policy order, a missing one from
+    the first fallback the paper has, then limitation-cue sentences of the other sections; `extract::summary_prompt`;
+    unit test `a_paper_is_read_in_the_policy_order_with_fallbacks_and_cue_sentences`
+  - Server (`policy/gateway.rs`): `Run::digest` = record (`extract`) + summary (`summarise`); a fetched paper's
+    result for the model is the record line and its summary file, not the page (compaction); attached papers are read
+    one per loop turn before the first model step (`ReadDocument` records) and their text in the user message is
+    replaced by their summary; the analysis result starts with every summary file, then the report; the client gets
+    `laris.paper_summaries`; `strip_think` also drops a reply that starts inside the reasoning; the gap test checks
+    the order of requests, the stand-in and the summaries
+  - Policy 2.3.0 (owner-approved in the request): `gap.toml` 1.3.0 `[reading]` and `prompts.summary` (fixed headings:
+    Problem, Method, Data and setting, Results, Limitations with quotations, Future work, Key terms);
+    `research-gap` 1.7.0 says what a read returns and to reason from the summaries; lock refreshed
+  - Web client: `PaperSummary`, `summaryFileName`, `allSummaries` (`lib/gap-view.ts`), `paper_summaries` read in
+    `lib/chat.ts` and kept on the message; the panel shows while papers are read, with a "Tóm tắt bài" tab: one card
+    per paper, its Markdown, "Tải .md" per paper and "Tải tất cả (.md)"; tests for both
+- Validation:
+  - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+    `npm run typecheck`, `npm test`, `npm run build` in `apps/web`
+- Status: done
+- Note: 2026-11-30 (owner: "trích nội dung abstract -> intro -> kết quả -> hạn chế -> hướng phát triển, rồi mô hình đọc
+  phần đó và tóm tắt lại theo từng bài (tạo file md), sau khi đọc hết tài liệu thì đọc lại các file đó để suy luận
+  ... autocompact ... số lần tìm và đọc không được giới hạn"). The files are made in the answer and kept with the chat
+  in the browser; the server keeps nothing. Each paper costs two model calls (record and summary). Scanned PDFs are
+  still read only by the terminal client's OCR (T261).
