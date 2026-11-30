@@ -142,6 +142,74 @@ pub fn excerpts(
     (out, taken)
 }
 
+/// The reading of `paper` for its summary (T295): the sections of `reading.sections` in that order, a missing one
+/// replaced by the first of its fallbacks the paper has, each at most `section_chars`, then the sentences of the other
+/// sections with a limitation cue, at most `cue_chars`. Returns the text and the blocks taken (name, from, chars).
+pub fn reading(
+    text: &str,
+    secs: &[Section],
+    cues: &[String],
+    reading: &crate::config::Reading,
+) -> (String, Vec<(String, String, usize)>) {
+    let mut out = String::new();
+    let mut taken = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    for name in &reading.sections {
+        let mut candidates = vec![name.clone()];
+        candidates.extend(reading.fallback.get(name).cloned().unwrap_or_default());
+        let found = candidates.iter().find_map(|c| {
+            let body = sections::text_of(text, secs, c);
+            (!body.trim().is_empty() && !used.contains(c)).then(|| (c.clone(), body))
+        });
+        let Some((from, body)) = found else {
+            continue;
+        };
+        let piece = clip(body.trim(), reading.section_chars);
+        if from == *name {
+            out.push_str(&format!("[SECTION: {name}]\n{piece}\n\n"));
+        } else {
+            out.push_str(&format!("[SECTION: {name} (from {from})]\n{piece}\n\n"));
+        }
+        taken.push((name.clone(), from.clone(), piece.len()));
+        used.push(from);
+    }
+    let cue = cues
+        .iter()
+        .filter_map(|c| RegexBuilder::new(c).case_insensitive(true).build().ok())
+        .collect::<Vec<_>>();
+    let mut lines = String::new();
+    for s in secs.iter().filter(|s| {
+        !used.contains(&s.name)
+            && !["references", "acknowledgements", "appendix"].contains(&s.name.as_str())
+    }) {
+        let body = text.get(s.start..s.end).unwrap_or("");
+        for sentence in sentences(body) {
+            let line = format!("({}) {}\n", s.name, sentence.trim());
+            if sentence.len() < 600
+                && cue.iter().any(|r| r.is_match(&sentence))
+                && lines.len() + line.len() <= reading.cue_chars
+            {
+                lines.push_str(&line);
+            }
+        }
+    }
+    if !lines.is_empty() {
+        out.push_str(&format!(
+            "[SECTION: limitation sentences elsewhere]\n{lines}\n"
+        ));
+        taken.push(("cue sentences".to_owned(), String::new(), lines.len()));
+    }
+    (out, taken)
+}
+
+/// Fills the summary prompt of paper `id` (T295).
+pub fn summary_prompt(template: &str, id: &str, title: &str, excerpts: &str) -> String {
+    template
+        .replace("{id}", id)
+        .replace("{title}", title)
+        .replace("{excerpts}", excerpts)
+}
+
 /// Fills the extraction prompt.
 pub fn prompt(template: &str, excerpts: &str) -> String {
     template.replace("{excerpts}", excerpts)
@@ -201,6 +269,56 @@ pub fn parse_record(raw: &str) -> Result<Record, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paper_is_read_in_the_policy_order_with_fallbacks_and_cue_sentences() {
+        let text = "Title of the paper\n\nAbstract\nWe detect hallucinations in retrieval systems.\n\n\
+                    1 Introduction\nRetrieval helps, but answers still drift. This method fails when context is long.\n\n\
+                    2 Experiments\nOn HaluEval we reach F1 0.79 against 0.69.\n\n\
+                    3 Conclusion\nThe detector is fast. In future work we plan to add other languages.\n\n\
+                    References\n[1] A paper.\n";
+        let secs = sections::split(text);
+        let policy = crate::config::Reading {
+            sections: [
+                "abstract",
+                "introduction",
+                "results",
+                "limitations",
+                "future_work",
+            ]
+            .map(String::from)
+            .to_vec(),
+            fallback: [
+                ("abstract".to_owned(), vec!["front".to_owned()]),
+                ("results".to_owned(), vec!["experiments".to_owned()]),
+                ("future_work".to_owned(), vec!["conclusion".to_owned()]),
+            ]
+            .into_iter()
+            .collect(),
+            section_chars: 4000,
+            cue_chars: 1000,
+            summary_chars: 2000,
+        };
+        let (out, taken) = reading(text, &secs, &["\\bfails?\\b".to_owned()], &policy);
+        let order: Vec<_> = taken.iter().map(|(n, _, _)| n.as_str()).collect();
+        assert_eq!(
+            order,
+            ["abstract", "introduction", "results", "future_work"]
+        );
+        assert_eq!(
+            (taken[2].1.as_str(), taken[3].1.as_str()),
+            ("experiments", "conclusion")
+        );
+        assert!(out.contains("We detect hallucinations"));
+        assert!(
+            out.find("[SECTION: abstract").unwrap()
+                < out.find("[SECTION: results (from experiments)]").unwrap()
+        );
+        assert!(out.contains("F1 0.79"));
+        assert!(!out.contains("[1] A paper"));
+        // the introduction is read whole, so its cue sentence is not repeated
+        assert!(!out.contains("limitation sentences elsewhere"));
+    }
 
     #[test]
     fn a_record_is_read_around_think_and_prose() {

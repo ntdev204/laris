@@ -1,4 +1,4 @@
-import type { GapAnalysis } from "./gap-view.ts";
+import type { GapAnalysis, PaperSummary } from "./gap-view.ts";
 
 export type Attachment = { id: string; name: string; text: string; readBy?: string };
 /** One tool the server ran for this answer (T273), as the server reports it: no page text, only what was done. */
@@ -12,7 +12,7 @@ export type ToolRecord = {
 };
 /** One step of the server's STEM profile (T284) as it ended: its code (step and outcome, never text) and time. */
 export type StemStep = { code: string; ms: number; outcome: string };
-export type { GapAnalysis };
+export type { GapAnalysis, PaperSummary };
 export type Message = {
   id: string;
   role: "user" | "assistant";
@@ -22,9 +22,12 @@ export type Message = {
   tools?: ToolRecord[];
   report?: string;
   gap?: GapAnalysis;
+  summaries?: PaperSummary[];
   stem?: StemStep[];
 };
-export type Meta = { tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; stem?: StemStep[] };
+export type Meta = {
+  tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; summaries?: PaperSummary[]; stem?: StemStep[];
+};
 export type Chat = { id: string; title: string; updatedAt: number; messages: Message[] };
 
 export const textExtensions = [
@@ -138,11 +141,16 @@ export async function streamReply(
         const extra = chunk.laris;
         const gap = extra?.gap_analysis;
         const hasGap = !!gap && typeof gap === "object" && Array.isArray(gap.ranking);
-        if (Array.isArray(extra?.server_tools) || typeof extra?.gap_report === "string" || hasGap) {
+        // the summary file of each paper read so far (T295): the whole list, the last one wins
+        const summaries = Array.isArray(extra?.paper_summaries)
+          ? extra.paper_summaries.filter((s: PaperSummary) => typeof s?.id === "string" && typeof s?.summary === "string")
+          : undefined;
+        if (Array.isArray(extra?.server_tools) || typeof extra?.gap_report === "string" || hasGap || summaries?.length) {
           onMeta({
             ...(Array.isArray(extra.server_tools) ? { tools: extra.server_tools } : {}),
             ...(typeof extra.gap_report === "string" ? { report: extra.gap_report } : {}),
             ...(hasGap ? { gap } : {}),
+            ...(summaries?.length ? { summaries } : {}),
           });
         }
         // the steps of the STEM profile (T284), shown as they end, as the terminal client shows them

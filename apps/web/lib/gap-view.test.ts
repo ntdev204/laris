@@ -23,3 +23,16 @@ test("strips emphasis and tells a verbatim G2 claim", () => {
   assert.ok(verbatim("P1:abstract"));
   assert.ok(!verbatim("P1:result"));
 });
+
+test("names a summary file after its paper and joins all summaries in reading order", async () => {
+  const { allSummaries, summaryFileName } = await import("./gap-view.ts");
+  assert.equal(summaryFileName({ id: "P3", title: "The Semantic Illusion: Certified Limits!" }), "P3-the-semantic-illusion-certified-limits.md");
+  assert.equal(summaryFileName({ id: "P1", title: "Phát hiện ảo giác" }), "P1-phat-hien-ao-giac.md");
+  assert.equal(summaryFileName({ id: "P2", title: "…" }), "P2.md");
+  const md = allSummaries([
+    { id: "P1", title: "A", origin: "https://a.org/a.pdf", read_by: "pdf", year: 2025, summary: "# P1: A\nx" },
+    { id: "P2", title: "B", origin: "b.pdf", read_by: "attachment", summary: "# P2: B\ny" },
+  ]);
+  assert.ok(md.indexOf("# P1: A") < md.indexOf("# P2: B"));
+  assert.ok(md.includes("_Nguồn: https://a.org/a.pdf (2025)_"));
+});

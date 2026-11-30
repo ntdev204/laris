@@ -105,3 +105,12 @@ test("rejects unsupported, binary, oversized and invalid UTF-8 files", async () 
   await assert.rejects(readAttachment(new File(["mock"], "file.txt"), 2), /dung lượng/);
   await assert.rejects(readAttachment(new File([Uint8Array.of(0xff)], "file.txt"), 100), TypeError);
 });
+
+test("passes on the summary file of each paper read, dropping malformed entries", async () => {
+  const good = { id: "P1", title: "A", origin: "a.pdf", read_by: "attachment", summary: "# P1: A" };
+  const content = `data: ${JSON.stringify({ choices: [], laris: { paper_summaries: [good, { id: 2 }] } })}\n\n`
+    + 'data: {"choices":[{"index":0,"delta":{"content":"Xong"}}]}\n\ndata: [DONE]\n\n';
+  const metas: unknown[] = [];
+  await streamReply(splitStream(content), () => {}, (meta) => metas.push(meta));
+  assert.deepEqual(metas, [{ summaries: [good] }]);
+});

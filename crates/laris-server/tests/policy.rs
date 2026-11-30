@@ -2093,9 +2093,13 @@ async fn the_research_gap_analysis_runs_on_the_papers_of_the_answer() {
                      "issue": {"Generalization": ["generalize", "generalization"]}}});
     let call = json!({"index": 0, "id": "call_1", "type": "function",
                       "function": {"name": "analyze_research_gaps", "arguments": args.to_string()}});
+    // every model call gets this script: the summary call keeps its text (T295), the main step calls the analysis
     let (gw, seen, _) = gateway(
         &policy,
         vec![
+            Ok(text(
+                "# P1: probe\n## Limitations\nThe probe does not generalize.",
+            )),
             Ok(chunk(json!({"tool_calls": [call]}), None)),
             Ok(chunk(json!({}), Some("tool_calls"))),
         ],
@@ -2104,17 +2108,24 @@ async fn the_research_gap_analysis_runs_on_the_papers_of_the_answer() {
         + "Limitations. Our probe does not generalize to other domains.";
     let got = ask(
         &gw,
-        json!({"messages": [{"role": "user", "content": "tìm khoảng trống nghiên cứu trong bài đính kèm"}],
+        // as the web client sends it: the file's text in the message, and the file apart (lib/chat.ts makeRequest)
+        json!({"messages": [{"role": "user", "content":
+                   format!("tìm khoảng trống nghiên cứu trong bài đính kèm\n\nTệp đính kèm \"probe.pdf\":\n{paper}")}],
                "laris": {"kind": "turn", "session_id": "s", "documents": [{"name": "probe.pdf", "text": paper}]}}),
     )
     .await;
     assert!(got.calls.is_empty());
     let sent = seen.lock().unwrap().clone();
+    // the first requests read the attachment (no tools); the main step offers the analysis
     assert!(
-        sent[0]
+        sent[0].tools.is_empty(),
+        "the attachment is read before the main step"
+    );
+    assert!(
+        sent.iter().any(|r| r
             .tools
             .iter()
-            .any(|t| t.function.name == "analyze_research_gaps"),
+            .any(|t| t.function.name == "analyze_research_gaps")),
         "offered under research-gap"
     );
     // the extraction asked the model once for P1, then the analysis answered the call
@@ -2132,4 +2143,30 @@ async fn the_research_gap_analysis_runs_on_the_papers_of_the_answer() {
     // the analysis behind the report reaches the client too, as tables in the answer (T293)
     assert!(got.wire.contains("\"gap_analysis\""));
     assert!(got.wire.contains("\"ranking\""));
+    // T295: the attachment is read and summarised before the first step, and its summary stands in for its text
+    assert!(got.wire.contains("\"ReadDocument\""), "{}", got.wire);
+    assert!(got.wire.contains("\"paper_summaries\""));
+    let main = sent
+        .iter()
+        .find(|r| !r.tools.is_empty())
+        .expect("the main step");
+    let user = main
+        .messages
+        .iter()
+        .filter_map(|m| match &m.content {
+            Some(laris_protocol::chat::Content::Text(t))
+                if m.role == laris_protocol::chat::Role::User =>
+            {
+                Some(t.clone())
+            }
+            _ => None,
+        })
+        .collect::<String>();
+    assert!(
+        !user.contains("We train a probe on hidden states"),
+        "{user}"
+    );
+    assert!(user.contains("Summary file P1.md"), "{user}");
+    // the analysis gives the model every summary file again before the report
+    assert!(text.contains("### P1.md"), "{text}");
 }

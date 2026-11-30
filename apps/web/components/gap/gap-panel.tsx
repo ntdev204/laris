@@ -3,15 +3,69 @@
 // read, the extracted items, the conflicts, every candidate and the audit, and the system's full report. It replaces
 // the shared run page for chat answers: each answer carries its own analysis.
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronDown, CircleAlert, FileSearch, Quote } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, Download, FileSearch, FileText, Quote } from "lucide-react";
 import Markdown from "react-markdown";
 import { answerSource, rehypePlugins, remarkPlugins } from "@/lib/markdown";
 import {
-  foundLabels, plain, rankedGaps, reasonLabels, ruleLabels, verbatim,
-  type GapAnalysis, type GapFound,
+  allSummaries, foundLabels, plain, rankedGaps, reasonLabels, ruleLabels, summaryFileName, verbatim,
+  type GapAnalysis, type GapFound, type PaperSummary,
 } from "@/lib/gap-view";
 
-type Tab = "gaps" | "papers" | "items" | "conflicts" | "candidates" | "audit" | "report";
+type Tab = "gaps" | "summaries" | "papers" | "items" | "conflicts" | "candidates" | "audit" | "report";
+
+/** Hands the viewer a Markdown file. */
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The summary file of each paper read (T295), in reading order, each one downloadable as Markdown. */
+function Summaries({ summaries, title }: { summaries: PaperSummary[]; title?: string }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>Mỗi bài được đọc theo thứ tự tóm tắt → giới thiệu → kết quả → hạn chế → hướng phát triển, rồi tóm tắt thành một tệp .md.</span>
+        <button type="button" className="gap-action" onClick={() => download("tom-tat-cac-bai.md", allSummaries(summaries, title))}>
+          <Download className="size-3.5" /> Tải tất cả (.md)
+        </button>
+      </div>
+      <ol className="gap-scroll space-y-3">
+        {summaries.map((s) => (
+          <li key={s.id}>
+            <details className="group rounded-xl border bg-card">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3">
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                <span className="gap-pill gap-pill-accent font-semibold">{s.id}</span>
+                <span className="min-w-0 flex-1 text-sm font-medium">{s.title}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {s.read_by === "attachment" ? "tệp đính kèm" : s.year ?? ""}
+                </span>
+              </summary>
+              <div className="border-t px-4 pb-4 pt-3">
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <FileText className="size-3.5" /><span>{summaryFileName(s)}</span>
+                  {/^https?:/.test(s.origin) && (
+                    <a href={s.origin} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">nguồn</a>
+                  )}
+                  <button type="button" className="gap-action ml-auto" onClick={() => download(summaryFileName(s), s.summary.trim() + "\n")}>
+                    <Download className="size-3.5" /> Tải .md
+                  </button>
+                </div>
+                <div className="markdown text-[0.95rem]">
+                  <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} skipHtml>{answerSource(s.summary)}</Markdown>
+                </div>
+              </div>
+            </details>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 /** A scrolling table; the columns in `wide` hold prose and keep a readable width. */
 function Table({ head, rows, wide = [] }: { head: string[]; rows: ReactNode[][]; wide?: number[] }) {
@@ -95,10 +149,15 @@ function Gaps({ analysis }: { analysis: GapAnalysis }) {
   );
 }
 
-export function GapPanel({ analysis, report }: { analysis?: GapAnalysis; report?: string }) {
+export function GapPanel({ analysis, report, summaries }: {
+  analysis?: GapAnalysis; report?: string; summaries?: PaperSummary[];
+}) {
+  const summaryTab: [Tab, string, number | undefined][] = summaries?.length
+    ? [["summaries", "Tóm tắt bài", summaries.length]] : [];
   const tabs: [Tab, string, number | undefined][] = analysis
     ? [
       ["gaps", "Khoảng trống", analysis.ranking.length],
+      ...summaryTab,
       ["papers", "Bài báo", analysis.papers?.length],
       ["items", "Hạn chế & hướng", analysis.items?.length],
       ["conflicts", "Mâu thuẫn", analysis.conflicts?.length],
@@ -106,10 +165,12 @@ export function GapPanel({ analysis, report }: { analysis?: GapAnalysis; report?
       ["audit", "Kiểm toán", undefined],
       ...(report ? [["report", "Báo cáo", undefined] as [Tab, string, undefined]] : []),
     ]
-    : [["report", "Báo cáo", undefined]];
-  const [tab, setTab] = useState<Tab>(tabs[0][0]);
+    : [...summaryTab, ...(report ? [["report", "Báo cáo", undefined] as [Tab, string, undefined]] : [])];
+  // until the viewer picks a tab, the first one shows: the summaries while papers are read, the gaps once analysed
+  const [picked, setTab] = useState<Tab | null>(null);
   const [open, setOpen] = useState(true);
-  if (!analysis && !report) return null;
+  if (!analysis && !report && !summaries?.length) return null;
+  const tab = picked && tabs.some(([key]) => key === picked) ? picked : tabs[0][0];
   const c = analysis?.counts ?? {};
   const quotesOk = (c.quotes_verbatim ?? 0) + (c.quotes_normalized ?? 0);
 
@@ -123,7 +184,9 @@ export function GapPanel({ analysis, report }: { analysis?: GapAnalysis; report?
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Phân tích khoảng trống nghiên cứu</span>
           <span className="block text-xs text-muted-foreground">
-            {analysis?.title ? `${analysis.title} · ` : ""}khoảng trống trong các bài đã đọc, không phải toàn bộ tài liệu
+            {analysis?.title ? `${analysis.title} · ` : ""}
+            {analysis ? "khoảng trống trong các bài đã đọc, không phải toàn bộ tài liệu"
+              : `đã đọc và tóm tắt ${summaries?.length ?? 0} bài, đang đọc tiếp…`}
           </span>
         </span>
         <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
@@ -150,6 +213,7 @@ export function GapPanel({ analysis, report }: { analysis?: GapAnalysis; report?
           )}
           <div role="tabpanel" className="mt-3">
             {analysis && tab === "gaps" && <Gaps analysis={analysis} />}
+            {tab === "summaries" && summaries?.length ? <Summaries summaries={summaries} title={analysis?.title} /> : null}
             {analysis && tab === "papers" && (
               <Table head={["Mã", "Tiêu đề", "Năm", "Đọc bằng", "Các phần", "Lỗi"]} wide={[1]}
                 rows={(analysis.papers ?? []).map((p) => [

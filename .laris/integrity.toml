@@ -1,10 +1,10 @@
 algorithm = "sha256"
 
 [files]
-".laris/gap.toml" = "e63ac80eedf151d3847f616253d432a70f299da6807bce4ab398a63ded7e8950"
+".laris/gap.toml" = "462531f892fc40b8fa0092d0c29e297ad0e9898f483efc1cfb04329a5353cbd5"
 ".laris/harness.toml" = "13893d320432107d2e3a5e069f188ec4c31fe2fa336e2c8d870d84dd239909b6"
 ".laris/help.md" = "2d93f4c0680f8cde11dff54c8a8b85edbde0e770360fbfc3c41a8473cc2bc488"
-".laris/policy.toml" = "c492a4752066afb89126317134b131c9bb4b13b02ec881c2e3431752343bfe68"
+".laris/policy.toml" = "7e73f9fe1339fff1deeec9984ab652d0d8b62adc4b388a20ef96143791eeae05"
 ".laris/prefilter.toml" = "5fa2374f8e3ff5cff5c2b801431b7a9489a1566db48bf2fb6bff54d8ffef5e3f"
 ".laris/prompts/confidentiality.md" = "52901813558cebfe31d598e1021e40526ae74e323ab7221a7254592c78526fe9"
 ".laris/prompts/environment.md" = "3b4305693170efecd741508fb01786552389ed82e4a1d4a330ab94f753739ac5"
@@ -33,4 +33,4 @@ algorithm = "sha256"
 ".laris/workflows/kg-explore.toml" = "6794e6020c00e94c104d60eecf639e8d3f6f95971d1761697829e230536ba480"
 ".laris/workflows/literature-map.toml" = "528579f8d61c9e17cf09de300507ea6e18d31010daaa80f367a9a20cf03c6697"
 ".laris/workflows/research-brief.toml" = "ffdd6e93b47081babd731dad70a939e320829d2cff7e31f24aababc9560ab5c3"
-".laris/workflows/research-gap.toml" = "89dc881e21a8aa22add4dfd38bd278a0cc4bc1810786d3a38847af37e0853055"
+".laris/workflows/research-gap.toml" = "8e8171a8925d077f427b72836ea1ba597eb0eecaadeebb7eb30f5651d6ed93e8"

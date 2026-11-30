@@ -494,7 +494,15 @@ impl Backend for PolicyGateway {
         let policy = self.policy.clone();
         Box::pin(async move {
             let (sent, prepared) = shaped?;
-            let stream = inner.chat(sent.clone()).await?;
+            // under the research-gap analysis the attached papers are read and summarised before the model starts
+            let reads_first = !prepared.documents.is_empty()
+                && prepared.server_tools.iter().any(|t| t == GAP_TOOL)
+                && policy.gap.as_ref().is_some_and(|g| g.reading.is_some());
+            let stream = if reads_first {
+                None
+            } else {
+                Some(inner.chat(sent.clone()).await?)
+            };
             Ok(filtered(stream, sent, prepared, inner, policy, sink))
         })
     }
@@ -787,6 +795,8 @@ struct Run {
     gap_report: Option<String>,
     /// The analysis behind the report, for the client to show as tables in the answer (T293).
     gap_analysis: Option<serde_json::Value>,
+    /// Attached papers are read and summarised before the model's first step (T295).
+    attachments: bool,
     usage: Option<Usage>,
     reasoning: String,
     model: String,
@@ -846,6 +856,22 @@ impl Run {
         }
         if let Some(analysis) = &self.gap_analysis {
             extra.insert("gap_analysis".to_owned(), analysis.clone());
+        }
+        if !self.library.summaries.is_empty() {
+            // the summary file of each paper read so far (T295), the whole list like the tool records
+            let summaries: Vec<_> = self
+                .library
+                .papers
+                .iter()
+                .filter_map(|p| {
+                    let md = self.library.summaries.get(&p.id)?;
+                    Some(
+                        serde_json::json!({"id": p.id, "title": p.title, "origin": p.origin,
+                        "read_by": p.read_by, "year": p.year, "summary": md}),
+                    )
+                })
+                .collect();
+            extra.insert("paper_summaries".to_owned(), serde_json::json!(summaries));
         }
         ChatResponseChunk {
             id: self.id.clone(),
@@ -911,15 +937,123 @@ impl Run {
             && let Some(doc) = outcome.document.take()
             && let Some(id) = self.library.add(doc, tools.same_title())
         {
-            // read once, extracted now: one model call per paper keeps every step short
-            let note = self.extract(&id).await;
+            // read once, extracted and summarised now; the model keeps the summary, not the page (T295)
+            text = self.digest(&id).await;
             outcome.record["paper_id"] = serde_json::json!(id);
-            text = format!("{note}\n{text}");
         }
         // the result can carry text of the page: it reaches the model, not the client; the record names sources only
         self.server_records.push(outcome.record);
         self.server_done.insert(key, text.clone());
         text
+    }
+
+    /// Reads paper `id` for the analysis and the user (T295): its record, then its summary from the abstract,
+    /// introduction, results, limitations and future work. What the model gets back is the record's line and the
+    /// summary, never the paper's text: each paper leaves a short file in the conversation (compaction), so the next
+    /// one has room.
+    async fn digest(&mut self, id: &str) -> String {
+        let note = self.extract(id).await;
+        let Some(summary) = self.summarise(id).await else {
+            return note;
+        };
+        let limit = self
+            .policy
+            .gap
+            .as_ref()
+            .and_then(|g| g.reading.as_ref())
+            .map_or(2000, |r| r.summary_chars);
+        format!(
+            "{note}\nSummary file {id}.md (written from its abstract, introduction, results, limitations and future \
+             work; the paper's text is not kept here):\n{}",
+            server_tools::cut(&summary, limit)
+        )
+    }
+
+    /// The Markdown summary of paper `id` by the policy's reading and prompt, kept in the library; `None` when the
+    /// policy asks for none or the model fails.
+    async fn summarise(&mut self, id: &str) -> Option<String> {
+        let settings = self.policy.gap.clone()?;
+        let reading = settings.reading.as_ref()?;
+        if settings.prompts.summary.trim().is_empty() {
+            return None;
+        }
+        let paper = self.library.papers.iter().find(|p| p.id == id).cloned()?;
+        let secs = laris_gap::sections::split(&paper.text);
+        let (excerpts, _) =
+            laris_gap::extract::reading(&paper.text, &secs, &settings.limitation_cues, reading);
+        if excerpts.trim().is_empty() {
+            return None;
+        }
+        let prompt = laris_gap::extract::summary_prompt(
+            &settings.prompts.summary,
+            id,
+            &paper.title,
+            &excerpts,
+        );
+        let raw = crate::gap::complete(&self.backend, prompt).await.ok()?;
+        let summary = crate::gap::strip_think(&raw);
+        if summary.is_empty() {
+            return None;
+        }
+        self.library
+            .summaries
+            .insert(id.to_owned(), summary.clone());
+        Some(summary)
+    }
+
+    /// Reads the next attached paper before the first step; `false` when none is left.
+    async fn read_attachment(&mut self) -> bool {
+        let Some(paper) = self
+            .library
+            .unextracted()
+            .into_iter()
+            .find(|p| p.read_by == "attachment")
+        else {
+            return false;
+        };
+        self.digest(&paper.id).await;
+        self.server_records.push(serde_json::json!({
+            "name": "ReadDocument", "input": paper.origin, "ok": true, "error": "",
+            "paper_id": paper.id, "sources": [],
+        }));
+        let meta = self.meta(&[]);
+        self.queue.push_back(Ok(meta));
+        true
+    }
+
+    /// Puts each attached paper's summary in place of its text in the conversation (T295) and starts the first step.
+    async fn start_after_attachments(&mut self) {
+        for paper in self
+            .library
+            .papers
+            .iter()
+            .filter(|p| p.read_by == "attachment")
+        {
+            let stand_in = match self.library.summaries.get(&paper.id) {
+                Some(md) => format!(
+                    "[{} is registered for {GAP_TOOL} as {}; its text is not kept here. Summary file {}.md:]\n{md}",
+                    paper.origin, paper.id, paper.id
+                ),
+                None => format!(
+                    "[{} is registered for {GAP_TOOL} as {}; its text is not kept here.]",
+                    paper.origin, paper.id
+                ),
+            };
+            for message in &mut self.request.messages {
+                if let Some(laris_protocol::chat::Content::Text(text)) = &mut message.content
+                    && text.contains(paper.text.as_str())
+                {
+                    *text = text.replace(paper.text.as_str(), &stand_in);
+                }
+            }
+        }
+        match self.backend.chat(self.request.clone()).await {
+            Ok(stream) => self.inner = Some(stream),
+            Err(e) => self.queue.push_back(Err(StreamFailure {
+                message: e.to_string(),
+                kind: "BackendError".into(),
+            })),
+        }
     }
 
     /// Extracts the limitations and future work of paper `id` with the policy's prompt; a line for the model.
@@ -981,7 +1115,7 @@ impl Run {
             );
         }
         for paper in self.library.unextracted() {
-            self.extract(&paper.id).await;
+            self.digest(&paper.id).await;
         }
         let analysis = laris_gap::analyze(
             &topic,
@@ -1003,8 +1137,32 @@ impl Run {
         }));
         self.gap_report = Some(report.clone());
         self.gap_analysis = Some(gap_view(&analysis, &topic.title, &audit.counts));
-        // the client shows the whole report; the model reads it within twice the budget of one result
-        server_tools::cut(&report, tools.result_chars() * 2)
+        // the model reads the summary files of every paper again, then the report (T295); the client shows both
+        let limit = settings.reading.as_ref().map_or(2000, |r| r.summary_chars);
+        let files: Vec<String> = self
+            .library
+            .papers
+            .iter()
+            .filter_map(|p| {
+                let md = self.library.summaries.get(&p.id)?;
+                Some(format!(
+                    "### {}.md: {}\n{}",
+                    p.id,
+                    p.title,
+                    server_tools::cut(md, limit)
+                ))
+            })
+            .collect();
+        let report = server_tools::cut(&report, tools.result_chars() * 2);
+        if files.is_empty() {
+            return report;
+        }
+        format!(
+            "The summary files of the {} papers read; reason from them and from the analysis below.\n\n{}\n\n\
+             ANALYSIS REPORT\n{report}",
+            files.len(),
+            files.join("\n\n")
+        )
     }
 
     /// Answers the model's calls for system skills and starts the next step. `false` when the answer ends here.
@@ -1157,7 +1315,7 @@ impl Drop for Run {
 }
 
 fn filtered(
-    inner: ChunkStream,
+    inner: Option<ChunkStream>,
     request: ChatRequest,
     prepared: Prepared,
     backend: Arc<dyn Backend>,
@@ -1171,8 +1329,9 @@ fn filtered(
     let named = prepared.skills.clone();
     let documents = prepared.documents.clone();
     let seeded = Consulted::seeded(&prepared.brain);
+    let reads_first = inner.is_none();
     let mut run = Run {
-        inner: Some(inner),
+        inner,
         filter: Filter::new(prepared, id.clone()),
         queue: VecDeque::new(),
         sink,
@@ -1189,6 +1348,7 @@ fn filtered(
         library: server_tools::Library::default(),
         gap_report: None,
         gap_analysis: None,
+        attachments: false,
         usage: None,
         reasoning: String::new(),
         model: String::new(),
@@ -1201,6 +1361,7 @@ fn filtered(
             .map_or(1.0, |t| t.same_title());
         run.library.add(doc, same);
     }
+    run.attachments = reads_first;
     if !named.is_empty() || !run.consulted.titles().is_empty() {
         // which skill the user named and which brain notes the brief drew on, before the text (names only)
         let meta = run.meta(&named);
@@ -1210,6 +1371,14 @@ fn filtered(
         loop {
             if let Some(item) = run.queue.pop_front() {
                 return Some((item, run));
+            }
+            if run.attachments {
+                // attached papers first, one per turn of the loop so the client sees each one (T295)
+                if !run.read_attachment().await {
+                    run.attachments = false;
+                    run.start_after_attachments().await;
+                }
+                continue;
             }
             let stream = run.inner.as_mut()?;
             match stream.next().await {

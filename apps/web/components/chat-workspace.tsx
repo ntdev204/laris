@@ -30,7 +30,7 @@ import {
   SidebarProvider, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar";
 import {
-  fileAccept, makeRequest, readAttachment, streamReply, type Attachment, type Chat, type GapAnalysis, type Message,
+  fileAccept, makeRequest, readAttachment, streamReply, type Attachment, type Chat, type GapAnalysis, type Message, type PaperSummary,
   type StemStep,
   type ToolRecord,
 } from "@/lib/chat";
@@ -50,7 +50,8 @@ const suggestions = [
 type Draft = typeof emptyDraft;
 type Modal = "key" | "rename" | "delete";
 type LiveReply = {
-  chatId: string; text: string; tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; stem?: StemStep[];
+  chatId: string; text: string; tools?: ToolRecord[]; report?: string; gap?: GapAnalysis; summaries?: PaperSummary[];
+  stem?: StemStep[];
 };
 
 /** What each step of the STEM profile is (T284); the code after the colon is the step's outcome. */
@@ -103,6 +104,7 @@ const toolLabels: Record<string, string> = {
   WebSearch: "Tìm trên web",
   WebFetch: "Đọc",
   analyze_research_gaps: "Phân tích khoảng trống (G1–G4)",
+  ReadDocument: "Đọc và tóm tắt tệp đính kèm",
 };
 
 /** What the server searched and read for an answer, as one quiet line that opens to the list. */
@@ -154,17 +156,23 @@ function AnswerMarkdown({ text }: { text: string }) {
 }
 
 /** One answer: what was searched, the STEM steps, the research-gap analysis (T293) and the text. */
-function Reply({ message, live: running }: { message: Pick<Message, "text" | "tools" | "report" | "gap" | "stem">; live?: boolean }) {
+function Reply({ message, live: running }: {
+  message: Pick<Message, "text" | "tools" | "report" | "gap" | "summaries" | "stem">; live?: boolean;
+}) {
   const waiting = running && !message.text;
   return (
     <>
       <ToolTrail tools={message.tools} running={waiting && !message.gap} />
       <StemTrail steps={message.stem} running={waiting} />
-      {(message.gap || message.report) && <GapPanel analysis={message.gap} report={message.report} />}
+      {(message.gap || message.report || !!message.summaries?.length) && (
+        <GapPanel analysis={message.gap} report={message.report} summaries={message.summaries} />
+      )}
       <div className="markdown">
         {message.text ? <AnswerMarkdown text={message.text} /> : running && (
           <span className="thinking" role="status">
-            {message.gap ? "Đang viết báo cáo…" : message.tools?.length ? "Đang đọc tài liệu…"
+            {message.gap ? "Đang viết báo cáo…"
+              : message.summaries?.length ? `Đã tóm tắt ${message.summaries.length} bài, đang tìm và đọc tiếp…`
+              : message.tools?.length ? "Đang đọc tài liệu…"
               : message.stem?.length ? "Đang giải bài, có thể mất vài phút…" : "Đang suy nghĩ…"}
           </span>
         )}
@@ -291,6 +299,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
     let tools: ToolRecord[] | undefined;
     let report: string | undefined;
     let gap: GapAnalysis | undefined;
+    let summaries: PaperSummary[] | undefined;
     let stem: StemStep[] | undefined;
     try {
       const headers = new Headers({ "Content-Type": "application/json" });
@@ -300,13 +309,14 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
       });
       await streamReply(response, (delta) => {
         text += delta;
-        setLive({ chatId: next.id, text, tools, report, gap, stem });
+        setLive({ chatId: next.id, text, tools, report, gap, summaries, stem });
       }, (meta) => {
         tools = meta.tools ?? tools;
         report = meta.report ?? report;
         gap = meta.gap ?? gap;
+        summaries = meta.summaries ?? summaries;
         stem = meta.stem ?? stem;
-        setLive({ chatId: next.id, text, tools, report, gap, stem });
+        setLive({ chatId: next.id, text, tools, report, gap, summaries, stem });
       });
     } catch (error) {
       interrupted = true;
@@ -317,10 +327,11 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
           : error instanceof Error ? error.message : "Không gửi được tin nhắn.";
       setIssues((current) => ({ ...current, [next.id]: message }));
     } finally {
-      if (text || tools?.length) {
+      if (text || tools?.length || summaries?.length) {
         const reply: Message = {
           id: crypto.randomUUID(), role: "assistant", text, interrupted,
           ...(tools?.length ? { tools } : {}), ...(report ? { report } : {}), ...(gap ? { gap } : {}),
+          ...(summaries?.length ? { summaries } : {}),
           ...(stem?.length ? { stem } : {}),
         };
         const finished = { ...next, messages: [...next.messages, reply] };
