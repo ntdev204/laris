@@ -1131,7 +1131,7 @@
           "type": "integer"
         },
         "userAgent": {
-          "default": "laris/1.7.1",
+          "default": "laris/2.0.0",
           "description": "`User-Agent` sent: the program's own name and version, never a browser's. `contact` is added to it.",
           "type": "string"
         }
@@ -1424,7 +1424,7 @@
         "searchUrl": "",
         "semanticScholarUrl": "https://api.semanticscholar.org/graph/v1/paper/search",
         "timeoutSeconds": 20,
-        "userAgent": "laris/1.7.1"
+        "userAgent": "laris/2.0.0"
       },
       "description": "Web tools."
     }
