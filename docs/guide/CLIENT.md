@@ -111,19 +111,33 @@ untrusted. Server settings: `LARIS_SERVER__WEB_SEARCH_URL`, `LARIS_SERVER__WEB_C
 `LARIS_SERVER__ADVISOR`, `LARIS_SERVER__WEB_PAPER_SOURCE`, `LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE` (a Docker secret,
 `docker/secrets/semantic_scholar_key`), `LARIS_SERVER__WEB_RENDER_URL` and their siblings (`docker/laris.env.example`).
 
-To give the terminal a browser, add Playwright MCP to `~/.laris/settings.json` (it needs Node.js, and Chromium from
-`npx playwright install chromium`):
+To give the terminal a browser, install Playwright's Chromium once (Node.js is needed):
+
+```sh
+npx -y -p @playwright/mcp@0.0.85 playwright install chromium
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"   # e.g. in ~/.bashrc
+```
+
+and add Playwright MCP to `~/.laris/settings.json`:
 
 ```json
 {
   "mcp": {
     "browser": "playwright",
     "servers": {
-      "playwright": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.85", "--headless", "--isolated"]}
+      "playwright": {
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@0.0.85", "--headless", "--browser=chromium", "--isolated"],
+        "env": ["PLAYWRIGHT_BROWSERS_PATH"]
+      }
     }
   }
 }
 ```
+
+The server runs in the sandbox with `~/.laris/mcp` as its home, so it finds the browser through
+`PLAYWRIGHT_BROWSERS_PATH`; `--browser=chromium` uses Playwright's Chromium rather than an installed Google Chrome,
+which does not start in the sandbox.
 
 The interface does not draw tool calls or their results, failed ones included: they are the model's working steps. A change a tool made to a file is still shown as a diff, and an approval is still asked. `laris -p --output-format stream-json` keeps every `tool_call` and `tool_result` event for programs. A call repeated in one turn is not run again: it gets its earlier result.
 
