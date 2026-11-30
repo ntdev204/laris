@@ -78,6 +78,9 @@ pub struct ServerConfig {
     pub embed_max_inputs: usize,
     /// Time open connections get to finish at shutdown (`LARIS_SERVER__SHUTDOWN_GRACE_MS`).
     pub shutdown_grace: Duration,
+    /// Web origins a browser may call the server from (`LARIS_SERVER__CORS_ORIGINS`, comma-separated, such as
+    /// `https://chat.example.org`; empty by default: no cross-origin call is allowed).
+    pub cors_origins: Vec<String>,
 }
 
 impl ServerConfig {
@@ -95,6 +98,7 @@ impl ServerConfig {
             max_connections: 1024,
             embed_max_inputs: 256,
             shutdown_grace: Duration::from_secs(10),
+            cors_origins: Vec::new(),
         }
     }
 
@@ -148,6 +152,22 @@ impl ServerConfig {
         }
         if let Some(n) = number("LARIS_SERVER__EMBED_MAX_INPUTS", 1)? {
             cfg.embed_max_inputs = usize::try_from(n).unwrap_or(usize::MAX);
+        }
+        if let Some(list) = get("LARIS_SERVER__CORS_ORIGINS") {
+            for part in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                let origin = part.trim_end_matches('/');
+                let host = origin
+                    .strip_prefix("https://")
+                    .or_else(|| origin.strip_prefix("http://"));
+                let ok = host.is_some_and(|h| !h.is_empty() && !h.contains(['/', '*', ' ']));
+                if !ok {
+                    return Err(ConfigError::Invalid {
+                        name: "LARIS_SERVER__CORS_ORIGINS",
+                        reason: "expected origins such as https://chat.example.org separated by commas",
+                    });
+                }
+                cfg.cors_origins.push(origin.to_owned());
+            }
         }
         if let Some(list) = get("LARIS_SERVER__TRUSTED_PROXIES") {
             let mut blocks = Vec::new();

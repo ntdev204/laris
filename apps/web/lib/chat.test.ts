@@ -124,3 +124,12 @@ test("the trail line names what the server did", () => {
     "Đã tìm và đọc · 1 lượt tìm · 0 tài liệu · 1 thao tác trình duyệt",
   );
 });
+
+test("a chat goes straight to the server when its address is set (T306)", async () => {
+  const { chatEndpoint } = await import("./config.ts");
+  assert.equal(chatEndpoint("https://server.example.org"), "https://server.example.org/v1/laris/chat");
+  assert.equal(chatEndpoint("https://server.example.org/"), "https://server.example.org/v1/laris/chat");
+  assert.equal(chatEndpoint(""), "/api/chat");
+  assert.equal(chatEndpoint("ftp://server.example.org"), "/api/chat");
+  assert.equal(chatEndpoint("https://user:secret@server.example.org"), "/api/chat");
+});

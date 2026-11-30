@@ -263,6 +263,57 @@ async fn health_and_unknown_routes() {
 }
 
 #[tokio::test]
+async fn an_allowed_web_origin_gets_cors_and_others_none() {
+    // T306: the web client calls the server from the browser; only the configured origins may
+    let h = Harness::start(Script::Chunks(1), |c| {
+        c.cors_origins = vec!["https://chat.example.org".to_owned()];
+    })
+    .await;
+    let preflight = |origin: &str| {
+        format!(
+            "OPTIONS /v1/laris/chat HTTP/1.1\r\nHost: t\r\nConnection: close\r\nOrigin: {origin}\r\n\
+             Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: authorization, x-laris-protocol\r\n\r\n"
+        )
+        .into_bytes()
+    };
+    let r = h.send(&preflight("https://chat.example.org")).await;
+    assert_eq!(r.status(), 204);
+    assert_eq!(
+        r.header("access-control-allow-origin").as_deref(),
+        Some("https://chat.example.org")
+    );
+    let allowed = r.header("access-control-allow-headers").unwrap();
+    assert!(allowed.contains("authorization") && allowed.contains("x-laris-protocol"));
+    assert!(r.header("access-control-allow-credentials").is_none());
+    // the answer itself carries the origin too
+    let r = h
+        .send(&post(
+            "/v1/laris/chat",
+            CHAT,
+            "Origin: https://chat.example.org\r\n",
+        ))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.header("access-control-allow-origin").as_deref(),
+        Some("https://chat.example.org")
+    );
+    // another origin: no CORS header, the preflight is not answered
+    let r = h.send(&preflight("https://evil.example.net")).await;
+    assert_ne!(r.status(), 204);
+    assert!(r.header("access-control-allow-origin").is_none());
+    let r = h
+        .send(&post(
+            "/v1/laris/chat",
+            CHAT,
+            "Origin: https://evil.example.net\r\n",
+        ))
+        .await;
+    assert!(r.header("access-control-allow-origin").is_none());
+    h.shutdown().await;
+}
+
+#[tokio::test]
 async fn protocol_version_is_checked_first() {
     let h = Harness::start(Script::Chunks(1), |_| {}).await;
     let bad = format!(

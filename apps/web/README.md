@@ -20,6 +20,12 @@ ví dụ `https://localhost:38443` với cổng HTTPS trong cấu hình mẫu. N
 để lấy khóa API và thông tin CA. Mở trang localhost mà Next.js in ra, rồi chọn **Khóa API** ở
 góc trên bên phải nếu gateway yêu cầu xác thực.
 
+Trình duyệt gửi tin nhắn thẳng tới `LARIS_SERVER_URL` (T306), không qua `/api/chat`, để câu trả lời
+suy nghĩ lâu bao nhiêu cũng không bị giới hạn thời gian của function cắt. Vì vậy server phải cho phép
+origin của trang web: đặt `LARIS_CORS_ORIGINS` trong `docker/laris.env` (ví dụ
+`https://laris-eta.vercel.app`, hoặc `http://localhost:3000` khi chạy dev). Địa chỉ server hiện ra với
+người dùng trang web; khóa API chỉ nằm trong trình duyệt của họ.
+
 ## Tệp và lịch sử
 
 Chọn hoặc kéo thả tệp văn bản UTF-8 như TXT, Markdown, CSV và JSON. Khi gửi, nội dung tệp đi cùng

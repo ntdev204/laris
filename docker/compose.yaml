@@ -46,6 +46,8 @@ services:
       # the built-in admin key works only from the machine itself: the edge gateway is how the host appears
       LARIS_SERVER__SERVER_IPS: ${LARIS_EDGE_GATEWAY:-172.31.1.1}
       LARIS_SERVER__TRUSTED_PROXIES: ${LARIS_SUBNET:-172.31.0.0/24}   # Caddy, on the internal network
+      # web origins whose browsers send chats straight here (T306), comma-separated; empty: none
+      LARIS_SERVER__CORS_ORIGINS: ${LARIS_CORS_ORIGINS:-}
       # Request pipeline (ADR-025, T243): each stage is a setting; LARIS_PIPELINE_* in docker/laris.env or the shell override.
       # LARIS_PIPELINE_PREFILTER=false and LARIS_PIPELINE_GROUNDING=off with LARIS_DECIDER_ENABLED=false is the plain gateway.
       LARIS_SERVER__PIPELINE_PREFILTER: ${LARIS_PIPELINE_PREFILTER:-true}
