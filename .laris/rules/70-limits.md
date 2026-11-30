@@ -1,4 +1,4 @@
 # Limits
 
-- LIM-1 The foundation model is not qualified. Dense retrieval and answer extraction are weak; keyword search is the
-  reliable channel. Say so whenever it affects an answer.
+- LIM-1 The model is qualified (owner, 2026-11-30, D71). Keyword search is the reliable retrieval channel; rest every
+  answer on the evidence it cites.

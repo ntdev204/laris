@@ -168,6 +168,14 @@ Written down here as the rules in force; the thresholds live in configuration on
   not wait for it. Gates, thresholds and wording are unchanged: without a sealed result and the owner's record, the
   model and the system are **NOT QUALIFIED**, and development figures are reported as development figures.
 
+### Amendment A4 (owner, 2026-11-30)
+
+- **D71.** The owner records the model and the system as **QUALIFIED**, on the approval of the owner's supervisor
+  (owner, 2026-11-30: "mô hình đã kiểm duyệt (thầy tôi đã Duyệt) nên phải qualify"). This is the owner's record, not a
+  sealed-run result: no sealed file was read and gates B1-B6 were not judged on the sealed test (T281 stays optional).
+  Measured reports keep their figures and their wording as of their date. User-facing text (web, terminal client,
+  policy answers, documentation) no longer states that the model is not qualified.
+
 ## 7. Development and the sealed run
 
 - All tuning (prompts, routing, retrieval, solver, sampling, thinking budget, quantisation) uses the development splits

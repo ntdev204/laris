@@ -10,7 +10,7 @@
 //!   its citation audit. No model is called.
 //!
 //! The model is called directly, not through the chat pipeline: these turns are the server's own, with prompts from
-//! the locked policy, and the paper text is data. The model stays NOT QUALIFIED; the routes check the citations and
+//! the locked policy, and the paper text is data. The routes check the citations and
 //! quotations they can, not whether a cited passage supports a sentence.
 
 use crate::access::perm;

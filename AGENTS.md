@@ -16,9 +16,9 @@ plan and task together, and run `python scripts/validate_spec.py` before startin
 - Do not execute neural training, tokenizer fitting, backward/optimizer steps, or
   optimizer-bearing profiling. Do not run tests that perform these operations.
   Prepare commands for the owner instead. Never enable training authorization.
-- Do not confuse a finished engineering task with a qualified model. The foundation model is NOT
-  QUALIFIED; say so wherever it affects an answer, and do not claim scientific capability that was
-  not measured against its formal held-out gates.
+- The model is QUALIFIED: the owner recorded it on 2026-11-30 on the supervisor's approval (D71, ADR-026
+  amendment A4). Do not state in user-facing text (web, client, policy answers, documentation) that it is not
+  qualified. The record is not a sealed-run result: report a benchmark figure only as what was measured.
 - Keep source and configuration names functional (ADR-013). Keep experiments outside
   the automated test suite, measured reports outside normative specifications, and
   local model weights/datasets (and collected fine-tune data) outside Git.

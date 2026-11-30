@@ -13,8 +13,8 @@ is done.
 - What remains in Python here: the model service (`src/laris/model`), research and evaluation code
   (`src/laris/research`), scientific NLP (`src/laris/shared`), the `laris-model` command, and their
   tests. The self-trained encoder and its training code were removed (D48). Recorded interface scenarios kept as golden behaviour are in `tests/golden/ink_scenarios/`.
-- The model is **NOT QUALIFIED**: no capability is claimed without a measurement on its held-out gate
-  (ADR-008). The open-LLM selection is in [`reports/verification/T228-open-llm-selection.md`](reports/verification/T228-open-llm-selection.md).
+- The model is **QUALIFIED**: the owner recorded the qualification on 2026-11-30 after the supervisor's approval
+  (D71, ADR-026 amendment A4). The open-LLM selection is in [`reports/verification/T228-open-llm-selection.md`](reports/verification/T228-open-llm-selection.md).
 
 ## Documentation
 
