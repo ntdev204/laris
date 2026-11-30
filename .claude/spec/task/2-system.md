@@ -2326,3 +2326,6 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   form before the first message and becomes one line in a chat (attach and send beside the text, growing as typed);
   the conversation column is `max-w-4xl` (was `3xl`); text wraps between words (`overflow-wrap: break-word`, was
   `anywhere`), and suggestion hints and panel labels are no longer truncated.
+- Note: 2026-11-30, follow-up (owner: "không được bỏ border"). Borders the redesign had dropped are back: the header
+  rule, the sidebar header and footer rules, the search box, the user message, every cell of answer and analysis
+  tables; the border tokens are a step darker in both schemes.
