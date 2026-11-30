@@ -128,7 +128,8 @@ and add Playwright MCP to `~/.laris/settings.json`:
     "servers": {
       "playwright": {
         "command": "npx",
-        "args": ["-y", "@playwright/mcp@0.0.85", "--headless", "--browser=chromium", "--isolated"],
+        "args": ["-y", "@playwright/mcp@0.0.85", "--headless", "--browser=chromium", "--isolated",
+                 "--timeout-action=15000"],
         "env": ["PLAYWRIGHT_BROWSERS_PATH"]
       }
     }
