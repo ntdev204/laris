@@ -240,3 +240,13 @@ Exit criteria:
 - Server: `web_search` through SearXNG JSON, `web_fetch` polite (agent with contact, robots.txt, pacing, cache,
   blocked domains), `paper_search`, `code_execution` in the sandbox without network, `advisor` from the served model.
 - The old names are gone from code, policy (2.4.0, lock refreshed), web client and tests.
+
+### Phase 65 — Research-gap view: paper title, files panel, knowledge graph
+Goal: the research-gap answer reads like a workspace on its papers. Owner direction 2026-11-30 (T302, D80).
+Tasks: T302
+Exit criteria:
+- The analysis in the answer is headed by the title of the paper read.
+- A panel on the right lists the uploaded files and the files the system wrote; each opens in a preview and downloads.
+- The knowledge links are a clickable graph of neurons (papers and concepts), the table still available.
+- The answer has no "Not read" section; policy 2.6.0, lock refreshed.
+Status: done 2026-11-30 (T302).

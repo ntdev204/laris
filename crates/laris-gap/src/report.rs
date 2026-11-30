@@ -90,20 +90,8 @@ pub fn render(a: &Analysis, topic_title: &str) -> String {
         }
         out.push('\n');
     }
-    out.push_str("## Not read\n\n");
-    let unread: Vec<_> = a.papers.iter().filter(|p| !p.error.is_empty()).collect();
-    if unread.is_empty() {
-        out.push_str("Every paper given was read and extracted.\n\n");
-    }
-    for p in unread {
-        out.push_str(&format!(
-            "- {} {}: {}\n",
-            p.id,
-            esc(&p.title),
-            esc(&p.error)
-        ));
-    }
-    out.push_str("\n## Sources\n\n");
+    // a paper that could not be read shows its reason in the paper register of the client, not in the report
+    out.push_str("## Sources\n\n");
     for p in &a.papers {
         out.push_str(&format!("- [{}] {}\n", p.id, esc(&p.title)));
     }

@@ -6,9 +6,10 @@ import {
 } from "react";
 import {
   ArrowUp, BookOpen, Check, ChevronRight, Copy, FileSearch, FileText, Globe, KeyRound, ListChecks, Loader2,
-  MoreHorizontal, Paperclip, Pencil, RotateCcw, Search, SquarePen, Square, Trash2, X,
+  MoreHorizontal, PanelRight, Paperclip, Pencil, RotateCcw, Search, SquarePen, Square, Trash2, X,
 } from "lucide-react";
 import Markdown from "react-markdown";
+import { FilesPanel } from "@/components/files-panel";
 import { GapPanel } from "@/components/gap/gap-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +35,7 @@ import {
   type StemStep,
   type ToolRecord,
 } from "@/lib/chat";
+import { chatFiles } from "@/lib/files";
 import { readHistory, writeHistory } from "@/lib/history";
 import { answerSource, rehypePlugins, remarkPlugins } from "@/lib/markdown";
 
@@ -205,6 +207,8 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState<string[]>([]);
   const [live, setLive] = useState<LiveReply | null>(null);
+  // the files panel (T302): open on a wide screen once the chat has a file, until the viewer closes it
+  const [filesOpen, setFilesOpen] = useState<boolean | null>(null);
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -221,6 +225,12 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
   const last = chat?.messages.at(-1);
   const matching = chats.filter(({ title }) => title.toLowerCase().includes(search.trim().toLowerCase()));
   const readingDraft = reading.includes(draftKey);
+  const files = chatFiles([
+    ...(chat?.messages ?? []),
+    ...(active && live ? [{ id: "live", role: "assistant" as const, ...live }] : []),
+  ]);
+  const fileCount = files.uploads.length + files.generated.length;
+  const showFiles = !!chat && (filesOpen ?? (!isMobile && fileCount > 0));
 
   useEffect(() => {
     let mounted = true;
@@ -574,6 +584,13 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
               <Loader2 className="animate-spin" /> Đang trả lời
             </Button>
           )}
+          {chat && (
+            <Button variant={showFiles ? "secondary" : "ghost"} size="sm" className="text-muted-foreground"
+              aria-pressed={showFiles} aria-label={showFiles ? "Ẩn bảng tệp" : "Hiện bảng tệp"} title="Tệp của cuộc chat"
+              onClick={() => setFilesOpen(!showFiles)}>
+              <PanelRight /> <span className="tabular-nums">{fileCount}</span>
+            </Button>
+          )}
         </header>
         {storageIssue && <Alert className="mx-auto mt-2 w-auto max-w-[95%]" role="status">
           <AlertDescription>{storageIssue}</AlertDescription>
@@ -690,6 +707,11 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
           )}
         </div>
       </SidebarInset>
+
+      {chat && (
+        <FilesPanel uploads={files.uploads} generated={files.generated} open={showFiles} mobile={isMobile}
+          onClose={() => setFilesOpen(false)} />
+      )}
 
       <Dialog open={!!modal} onOpenChange={(open) => { if (!open) setModal(null); }}>
         {modal && (

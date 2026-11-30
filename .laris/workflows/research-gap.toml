@@ -1,12 +1,12 @@
 name = "research-gap"
-version = "1.8.0"
+version = "1.9.0"
 description = "From PDFs, a folder of PDFs or keywords: read the papers, build what they know, and propose research gaps with evidence."
 triggers = ["find research gaps", "research gap", "khoảng trống nghiên cứu", "tìm gap"]
 allowed_tools = ["paper_search", "web_search", "web_fetch", "advisor", "analyze_research_gaps", "glob", "str_replace_based_edit_tool", "ingest_document", "search_corpus", "update_plan"]
 max_steps = 0
 require_citations = true
 approval = "ask"
-output_sections = ["Paper register", "What is known", "Conflicts", "Research gaps", "Not read", "Sources"]
+output_sections = ["Paper register", "What is known", "Conflicts", "Research gaps", "Sources"]
 stop_conditions = ["no paper could be read"]
 
 [[phases]]
@@ -24,9 +24,9 @@ the papers name) as long as they bring relevant papers not yet read; go on to th
 brings no relevant paper that is not read yet. Call one tool at a time and read its result before the next call. Fetch only an
 address that a search result or the user gave: never write an address yourself. Never fetch the same address
 twice. Keep the id table (Pn, title, origin, cite_as) and use these ids everywhere after this step.
-A paper that cannot be read goes to "Not read" with the reason; never fill it in from memory.
+A paper that cannot be read stays out of the register; never fill it in from memory.
 """
-exit = "A paper register (id, title, origin) of papers actually read, and a list of papers not read with the reason."
+exit = "A paper register (id, title, origin) of papers actually read."
 
 [[phases]]
 id = "extract"
@@ -74,6 +74,6 @@ goal = "Write the whole report in the chat, with the paper register; the chat sh
 instructions = """
 When analyze_research_gaps gave a report, it is the answer: present all of it, not a summary, in the user's language
 with its paper ids, sections and quotations unchanged, and add nothing it does not say. For each gap explain in full
-sentences what the evidence shows, why the other papers read do not close it, and the study that would. Otherwise write the answer under the required sections, in the user's language, even when a tool failed or few papers were read:
-then say so under "Not read". Every point names its paper ids, and each gap says it is a gap among the papers read.
+sentences what the evidence shows, why the other papers read do not close it, and the study that would. Otherwise write the answer under the required sections, in the user's language, even when a tool failed or few papers were read.
+Do not write a section on papers not read: the chat shows them in its paper table. Every point names its paper ids, and each gap says it is a gap among the papers read.
 """

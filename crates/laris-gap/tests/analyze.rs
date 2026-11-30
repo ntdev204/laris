@@ -190,11 +190,11 @@ fn the_rules_their_filters_and_the_ranking() {
         "## What is known",
         "## Conflicts",
         "## Research gaps",
-        "## Not read",
         "## Sources",
     ] {
         assert!(report.contains(section));
     }
+    assert!(!report.contains("## Not read"));
 }
 
 #[test]

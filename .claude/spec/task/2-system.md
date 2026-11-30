@@ -2517,3 +2517,30 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Status: done
 - Note: 2026-11-30 (owner: "tôi muốn đó là mặc định của server (user không cần phải cài mà vẫn dùng được)"). A
   departure from Claude, whose browser is a client tool.
+
+## Phase 65 — Research-gap view: paper title, files panel, knowledge graph
+
+### T302 — Research-gap view: paper title, files panel, knowledge graph
+- Requirements: SR-C7
+- Depends: T301
+- Deliverables:
+  - Web client (`apps/web`): `components/gap/gap-panel.tsx` headed by the paper's title (`paperHeading` in
+    `lib/gap-view.ts`), "Phân tích khoảng trống nghiên cứu" below it; the "Liên kết tri thức" tab shows
+    `components/gap/knowledge-graph.tsx` (SVG force graph from `lib/graph.ts`: papers and concepts of method, setting
+    and issue as nodes, one link per paper and concept with its relations; drag, pan, wheel zoom, hover lights the
+    neighbours, a click opens a card whose links open in turn) with the table behind a toggle;
+    `components/files-panel.tsx` with `lib/files.ts` (`chatFiles`): uploads and system files (summary per paper, all
+    summaries, the report) in a right panel (a sheet on mobile), preview and download; header button with the count
+  - `laris-gap` `report.rs`: no "Not read" section; test `analyze.rs` checks it is gone
+  - Policy 2.6.0 (owner-approved in the request): workflow `research-gap` 1.9.0 drops "Not read" from its sections and
+    asks for no section on papers not read; lock refreshed
+  - Tests: `apps/web/lib/graph.test.ts` (graph, layout, heading, files)
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+  `npm run typecheck`, `npm test`, `npm run build` in `apps/web`; headless-Chrome screenshots of a chat holding the
+  analysis of `artifacts/gap-eval/topics/rag-halluc/runs/all` at 1400 px (light, dark) and 400 px (working check,
+  outside Git)
+- Status: done
+- Note: 2026-11-30 (owner: "sửa giao diện: Phần tiêu đề phải là tên bài báo...; thêm side panel bên phải: hiển thị file
+  upload và file do hệ thống tạo; liên kết tri thức phải biểu diễn dạng mạng nơ ron và phải bấm vào được từng nơ ron
+  (giống obsidian); trong response không cần 5. Không đọc (Not read)"). No new dependency: the graph is drawn by hand.
+
