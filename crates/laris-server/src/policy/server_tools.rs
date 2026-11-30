@@ -71,6 +71,9 @@ pub struct BrowserSettings {
     pub enabled: bool,
     /// Answers that may hold a browser session at once.
     pub max_sessions: usize,
+    /// Most characters of one browser result given to the model: a page's snapshot is the model's view of the
+    /// page, longer than a search result (T303).
+    pub result_chars: usize,
 }
 
 impl Default for BrowserSettings {
@@ -78,6 +81,7 @@ impl Default for BrowserSettings {
         Self {
             enabled: false,
             max_sessions: 4,
+            result_chars: 16_000,
         }
     }
 }
@@ -820,8 +824,18 @@ impl ServerTools {
                 })
             })
             .flatten();
-        let full = value.to_string();
-        let text = cut(&full, self.settings.result_chars);
+        let browser = name.starts_with(BROWSER_PREFIX);
+        // a page is text: given as it is, not escaped into JSON
+        let full = match value.get("content").and_then(Value::as_str) {
+            Some(page) if browser && error.is_empty() => page.to_owned(),
+            _ => value.to_string(),
+        };
+        let limit = if browser {
+            self.settings.browser.result_chars
+        } else {
+            self.settings.result_chars
+        };
+        let text = cut(&full, limit);
         Outcome {
             text,
             record: json!({

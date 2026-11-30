@@ -375,6 +375,9 @@ impl PolicyConfig {
         if let Some(n) = number("LARIS_SERVER__BROWSER_SESSIONS", 1)? {
             cfg.server_tools.browser.max_sessions = n;
         }
+        if let Some(n) = number("LARIS_SERVER__BROWSER_RESULT_CHARS", 1_000)? {
+            cfg.server_tools.browser.result_chars = n;
+        }
         let advisor = &mut cfg.server_tools.advisor;
         if let Some(b) = flag("LARIS_SERVER__ADVISOR")? {
             advisor.enabled = b;

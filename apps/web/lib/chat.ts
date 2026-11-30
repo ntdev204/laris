@@ -173,3 +173,17 @@ export async function streamReply(
     reader.releaseLock();
   }
 }
+
+/** The one line above an answer's tool list: what the server did, only the kinds it did. */
+export function trailSummary(tools: Pick<ToolRecord, "name" | "ok">[], running = false): string {
+  const searched = tools.filter((t) => t.name === "paper_search" || t.name === "web_search").length;
+  const read = tools.filter((t) => t.name === "web_fetch" && t.ok).length;
+  const browsed = tools.filter((t) => t.name.startsWith("browser_")).length;
+  const browserOnly = browsed > 0 && searched === 0 && read === 0;
+  if (browserOnly) {
+    return `${running ? "Đang dùng trình duyệt" : "Đã dùng trình duyệt"} · ${browsed} thao tác`;
+  }
+  const parts = [running ? "Đang tìm và đọc" : "Đã tìm và đọc", `${searched} lượt tìm`, `${read} tài liệu`];
+  if (browsed) parts.push(`${browsed} thao tác trình duyệt`);
+  return parts.join(" · ");
+}

@@ -34,7 +34,11 @@ services:
       # browser_* for every client, run in that browser (T301): nothing to install on the user's machine
       LARIS_SERVER__BROWSER: ${LARIS_BROWSER:-true}
       LARIS_SERVER__BROWSER_SESSIONS: ${LARIS_BROWSER_SESSIONS:-4}
+      LARIS_SERVER__BROWSER_RESULT_CHARS: ${LARIS_BROWSER_RESULT_CHARS:-16000}   # of one page view, for the model
     secrets: [database_url, master_secret, semantic_scholar_key]
+    # the image stays read-only; the server tools' scratch (code_execution folders) is a tmpfs that dies with the
+    # container (T303: without it the server did not start)
+    tmpfs: ["/tmp:size=512m,mode=1777"]
     networks: [internal, egress, render]
     depends_on: [searxng, playwright]
 
