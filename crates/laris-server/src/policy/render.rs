@@ -3,32 +3,37 @@
 //! with its own honest `User-Agent`; the server checks every address it is given and every address it lands on.
 
 use laris_model_client::check_url;
-use laris_tools::{PageRenderer, Rendered, ToolError};
-use serde_json::{Value, json};
+use laris_protocol::ToolSchema;
+use laris_tools::{
+    BrowserTools, PageRenderer, RemoteTools, Rendered, ToolError, WebTransport, function_schema,
+};
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// What the page shows, read in the page itself.
 const READ_PAGE: &str = "() => ({url: location.href, title: document.title, text: document.body ? document.body.innerText : ''})";
 
-/// A Playwright MCP server at `endpoint` (`http://playwright:8931/mcp`).
-pub struct PlaywrightRenderer {
+/// The server's name in the browser's tool names (`mcp__playwright__browser_click`).
+const SERVER: &str = "playwright";
+
+/// One MCP session with a Playwright server over HTTP (streamable HTTP transport).
+#[derive(Clone)]
+struct McpHttp {
     endpoint: String,
     client: reqwest::Client,
-    max_chars: usize,
 }
 
-impl PlaywrightRenderer {
-    /// A renderer that waits at most `timeout` for one page.
-    pub fn new(endpoint: &str, timeout: Duration, max_chars: usize) -> Result<Self, String> {
+impl McpHttp {
+    fn new(endpoint: &str, timeout: Duration) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(timeout)
             .build()
-            .map_err(|e| format!("renderer: {e}"))?;
+            .map_err(|e| format!("browser: {e}"))?;
         Ok(Self {
             endpoint: endpoint.trim().to_owned(),
             client,
-            max_chars,
         })
     }
 
@@ -68,6 +73,35 @@ impl PlaywrightRenderer {
         Ok((id, message_of(&text)))
     }
 
+    /// Opens a session.
+    async fn open(&self) -> Result<String, ToolError> {
+        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "laris-server", "version": env!("CARGO_PKG_VERSION")}}});
+        let (session, _) = self.send(None, &hello).await?;
+        let session = session.ok_or_else(|| unavailable("the browser gave no session"))?;
+        self.send(
+            Some(&session),
+            &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        )
+        .await
+        .ok();
+        Ok(session)
+    }
+
+    /// The raw JSON-RPC answer of `method`.
+    async fn request(
+        &self,
+        session: &str,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ToolError> {
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        Ok(self.send(Some(session), &body).await?.1)
+    }
+
+    /// A tool's text, or its error.
     async fn call(
         &self,
         session: &str,
@@ -75,9 +109,14 @@ impl PlaywrightRenderer {
         tool: &str,
         arguments: Value,
     ) -> Result<String, ToolError> {
-        let body = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
-                          "params": {"name": tool, "arguments": arguments}});
-        let (_, answer) = self.send(Some(session), &body).await?;
+        let answer = self
+            .request(
+                session,
+                id,
+                "tools/call",
+                json!({"name": tool, "arguments": arguments}),
+            )
+            .await?;
         let text: String = answer["result"]["content"]
             .as_array()
             .into_iter()
@@ -91,29 +130,51 @@ impl PlaywrightRenderer {
                 .unwrap_or(&text)
                 .to_owned();
             return Err(ToolError::new(
-                "render_failed",
-                why.chars().take(300).collect::<String>(),
+                "browser_error",
+                why.chars().take(600).collect::<String>(),
             ));
         }
         Ok(text)
     }
 
-    async fn open(&self, url: &str) -> Result<Rendered, ToolError> {
-        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                       "clientInfo": {"name": "laris-server", "version": env!("CARGO_PKG_VERSION")}}});
-        let (session, _) = self.send(None, &hello).await?;
-        let session = session.ok_or_else(|| unavailable("the browser gave no session"))?;
-        let done = async {
-            self.send(
-                Some(&session),
-                &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            )
+    /// Ends a session: its context, cookies and storage go with it.
+    async fn close(&self, session: &str) {
+        self.client
+            .delete(&self.endpoint)
+            .header("Mcp-Session-Id", session)
+            .send()
             .await
             .ok();
-            self.call(&session, 2, "browser_navigate", json!({"url": url}))
+    }
+}
+
+fn runtime() -> Result<tokio::runtime::Handle, ToolError> {
+    tokio::runtime::Handle::try_current().map_err(|_| unavailable("no runtime for the browser"))
+}
+
+/// A Playwright MCP server at `endpoint` (`http://playwright:8931/mcp`).
+pub struct PlaywrightRenderer {
+    mcp: McpHttp,
+    max_chars: usize,
+}
+
+impl PlaywrightRenderer {
+    /// A renderer that waits at most `timeout` for one page.
+    pub fn new(endpoint: &str, timeout: Duration, max_chars: usize) -> Result<Self, String> {
+        Ok(Self {
+            mcp: McpHttp::new(endpoint, timeout)?,
+            max_chars,
+        })
+    }
+
+    async fn open(&self, url: &str) -> Result<Rendered, ToolError> {
+        let session = self.mcp.open().await?;
+        let done = async {
+            self.mcp
+                .call(&session, 2, "browser_navigate", json!({"url": url}))
                 .await?;
             let shown = self
+                .mcp
                 .call(
                     &session,
                     3,
@@ -124,13 +185,7 @@ impl PlaywrightRenderer {
             read_result(&shown, self.max_chars)
         }
         .await;
-        // the session ends with the page: its context, cookies and storage go with it
-        self.client
-            .delete(&self.endpoint)
-            .header("Mcp-Session-Id", &session)
-            .send()
-            .await
-            .ok();
+        self.mcp.close(&session).await;
         done
     }
 }
@@ -138,12 +193,205 @@ impl PlaywrightRenderer {
 impl PageRenderer for PlaywrightRenderer {
     fn render(&self, url: &str) -> Result<Rendered, ToolError> {
         check_url(url).map_err(|e| ToolError::new(e.code, e.message))?;
-        let handle = tokio::runtime::Handle::try_current()
-            .map_err(|_| unavailable("no runtime for the browser"))?;
-        let shown = handle.block_on(self.open(url))?;
+        let shown = runtime()?.block_on(self.open(url))?;
         // a page that sent the browser inside the network is not shown
         check_url(&shown.url).map_err(|e| ToolError::new(e.code, e.message))?;
         Ok(shown)
+    }
+}
+
+/// The tools of Playwright MCP 0.0.85 (the pinned image) the browser members use, with an element named by
+/// `target`: the schemas the server offers before any session is open.
+const PINNED_TOOLS: [&str; 11] = [
+    "browser_navigate",
+    "browser_navigate_back",
+    "browser_snapshot",
+    "browser_click",
+    "browser_hover",
+    "browser_type",
+    "browser_press_key",
+    "browser_select_option",
+    "browser_wait_for",
+    "browser_tabs",
+    "browser_evaluate",
+];
+
+struct Pinned;
+
+impl RemoteTools for Pinned {
+    fn schemas(&self) -> Vec<ToolSchema> {
+        PINNED_TOOLS
+            .iter()
+            .map(|t| {
+                function_schema(
+                    &format!("mcp__{SERVER}__{t}"),
+                    "",
+                    json!({"type": "object", "properties": {"element": {"type": "string"}, "target": {"type": "string"}}}),
+                )
+            })
+            .collect()
+    }
+
+    fn call(&mut self, _: &str, _: &Map<String, Value>) -> Result<Value, ToolError> {
+        Err(unavailable("no session"))
+    }
+}
+
+/// The `browser_*` schemas the server offers (T301).
+pub fn browser_schemas() -> Vec<ToolSchema> {
+    BrowserTools::wrap(Box::new(Pinned), SERVER)
+        .map(|b| b.schemas())
+        .unwrap_or_default()
+}
+
+/// The browser of one answer on the server (T301): one Playwright session, kept while the answer runs, so a click
+/// acts on the page the model just read. Every address it is sent to must be public, allowed by the site's
+/// robots.txt and outside the blocked domains; a page that leads inside the network is left for a blank one.
+pub struct ServerBrowser {
+    tools: BrowserTools,
+    session: Arc<SessionGuard>,
+}
+
+struct SessionGuard {
+    mcp: McpHttp,
+    id: String,
+}
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        let (mcp, id) = (self.mcp.clone(), self.id.clone());
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move { mcp.close(&id).await });
+        }
+    }
+}
+
+/// The session as the browser members see it: MCP tools `mcp__playwright__*`, with every address checked.
+struct Remote {
+    session: Arc<SessionGuard>,
+    schemas: Vec<ToolSchema>,
+    web: Arc<dyn WebTransport>,
+    blocked_domains: Vec<String>,
+    next_id: u64,
+}
+
+impl Remote {
+    fn check(&self, url: &str) -> Result<(), ToolError> {
+        check_url(url).map_err(|e| ToolError::new(e.code, e.message))?;
+        if laris_tools::server_blocked(&self.blocked_domains, url) {
+            return Err(ToolError::new(
+                "domain_blocked",
+                "this site is on the deployment's list of blocked domains",
+            ));
+        }
+        self.web.allowed(url)
+    }
+}
+
+/// The address a Playwright answer says the page is at (`- Page URL: ...`).
+fn page_url(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("- Page URL:"))
+        .map(str::trim)
+}
+
+impl RemoteTools for Remote {
+    fn schemas(&self) -> Vec<ToolSchema> {
+        self.schemas.clone()
+    }
+
+    fn call(&mut self, name: &str, arguments: &Map<String, Value>) -> Result<Value, ToolError> {
+        let tool = name
+            .strip_prefix(&format!("mcp__{SERVER}__"))
+            .ok_or_else(|| ToolError::new("unknown_tool", name.to_owned()))?;
+        if tool == "browser_navigate" {
+            let url = arguments
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            self.check(url)?;
+        }
+        if tool == "browser_tabs"
+            && let Some(url) = arguments.get("url").and_then(Value::as_str)
+        {
+            self.check(url)?;
+        }
+        self.next_id += 1;
+        let (mcp, session, id) = (
+            self.session.mcp.clone(),
+            self.session.id.clone(),
+            self.next_id,
+        );
+        let handle = runtime()?;
+        let text =
+            handle.block_on(mcp.call(&session, id, tool, Value::Object(arguments.clone())))?;
+        // a click or a script may have led anywhere: the page must still be a public one
+        if let Some(at) = page_url(&text)
+            && at != "about:blank"
+            && let Err(e) = self.check(at)
+        {
+            self.next_id += 1;
+            let back = self.next_id;
+            handle
+                .block_on(mcp.call(
+                    &session,
+                    back,
+                    "browser_navigate",
+                    json!({"url": "about:blank"}),
+                ))
+                .ok();
+            return Err(e);
+        }
+        Ok(json!({"content": text}))
+    }
+}
+
+impl ServerBrowser {
+    /// Opens a session on the Playwright server at `endpoint`.
+    pub fn open(
+        endpoint: &str,
+        timeout: Duration,
+        web: Arc<dyn WebTransport>,
+        blocked_domains: Vec<String>,
+    ) -> Result<Self, ToolError> {
+        let mcp = McpHttp::new(endpoint, timeout).map_err(|e| unavailable(&e))?;
+        let handle = runtime()?;
+        let id = handle.block_on(mcp.open())?;
+        let session = Arc::new(SessionGuard { mcp, id });
+        let listed =
+            handle.block_on(session.mcp.request(&session.id, 2, "tools/list", json!({})))?;
+        let schemas: Vec<ToolSchema> = listed["result"]["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let name = t["name"].as_str()?;
+                Some(function_schema(
+                    &format!("mcp__{SERVER}__{name}"),
+                    t["description"].as_str().unwrap_or_default(),
+                    t["inputSchema"].clone(),
+                ))
+            })
+            .collect();
+        let remote = Remote {
+            session: Arc::clone(&session),
+            schemas,
+            web,
+            blocked_domains,
+            next_id: 10,
+        };
+        let tools = BrowserTools::wrap(Box::new(remote), SERVER)
+            .map_err(|_| unavailable("the browser offers none of the tools needed"))?;
+        Ok(Self { tools, session })
+    }
+
+    /// Runs one `browser_*` member.
+    pub fn call(&mut self, name: &str, arguments: &Map<String, Value>) -> Value {
+        let _alive = &self.session;
+        match self.tools.call(name, arguments) {
+            Ok(v) => v,
+            Err(e) => json!({"error": {"code": e.code, "message": e.message}}),
+        }
     }
 }
 

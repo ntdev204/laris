@@ -87,7 +87,7 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
 }
 
 /// Whether `url` is on a blocked domain or under one.
-pub(crate) fn blocked(domains: &[String], url: &str) -> bool {
+pub fn blocked(domains: &[String], url: &str) -> bool {
     let Some(host) = host_of(url) else {
         return false;
     };

@@ -2495,3 +2495,25 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30 (owner: "cài chromium rồi thử browser"). Chromium 1254 installed with Playwright 0.0.85. The first
   live run failed on the read-only `/tmp`, then on Google Chrome (the default channel) not starting in the sandbox,
   then on `browser_click` refusing `ref`: the three fixes above.
+
+### T301 — The browser on the server, for every client
+- Requirements: SR-C7
+- Depends: T300
+- Deliverables:
+  - `laris-server` `policy/render.rs`: `McpHttp` (shared with the renderer), `ServerBrowser` (one Playwright session,
+    `BrowserTools` over it, every address and landing page checked: public, not blocked, robots.txt; else
+    `about:blank`), `browser_schemas` (Playwright MCP 0.0.85, offered before any session)
+  - `policy/server_tools.rs`: `BrowserSettings` (`LARIS_SERVER__BROWSER`, `LARIS_SERVER__BROWSER_SESSIONS`), a
+    session per answer (`browse`), closed by `forget`
+  - `policy/gateway.rs`: the server's `browser_*` offered unless the client brings its own; never cached
+  - Policy 2.5.0 (owner-approved in the request): `prompts/tools.md` and brain "Tool Map" 1.2.0 list the browser
+    among the server tools; lock refreshed
+  - Docker: `LARIS_BROWSER=true` by default, the browser container out through its own network `browse`
+  - Tests: `the_server_offers_its_browser_unless_the_client_brings_one`; live (ignored)
+    `the_server_browser_keeps_one_page_per_answer`
+  - Docs: `docs/guide/CLIENT.md`, ADR-027 A2
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`,
+  `docker compose config`; live (by hand) against the Playwright container: passed 2026-11-30
+- Status: done
+- Note: 2026-11-30 (owner: "tôi muốn đó là mặc định của server (user không cần phải cài mà vẫn dùng được)"). A
+  departure from Claude, whose browser is a client tool.
