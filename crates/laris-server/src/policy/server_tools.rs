@@ -17,7 +17,9 @@ use laris_model_client::{WebClient, WebOptions};
 use laris_protocol::chat::ToolSchema;
 use laris_sandbox::{Policy as SandboxPolicy, Sandbox};
 use laris_tools::names::{ADVISOR, CODE_EXECUTION, PAPER_SEARCH, WEB_FETCH};
-use laris_tools::{Context, Page, Polite, PoliteSettings, Registry, ToolError, WebTransport};
+use laris_tools::{
+    Context, Page, PageRenderer, Polite, PoliteSettings, Registry, ToolError, WebTransport,
+};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,6 +54,18 @@ pub struct ServerToolSettings {
     pub code: CodeSettings,
     /// The advisor tool.
     pub advisor: AdvisorSettings,
+    /// Semantic Scholar's API key for `paper_search` (T299).
+    pub paper_key: Option<Secret>,
+}
+
+/// A secret value: never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(<hidden>)")
+    }
 }
 
 impl Default for ServerToolSettings {
@@ -65,6 +79,7 @@ impl Default for ServerToolSettings {
             web: laris_config::settings::Web::default(),
             code: CodeSettings::default(),
             advisor: AdvisorSettings::default(),
+            paper_key: None,
         }
     }
 }
@@ -390,6 +405,8 @@ pub struct ServerTools {
     web: Arc<dyn WebTransport>,
     /// The network of the search API alone (its host trusted).
     search_web: Option<Arc<dyn WebTransport>>,
+    /// The browser for pages built by scripts.
+    renderer: Option<Arc<dyn PageRenderer>>,
     schemas: Vec<ToolSchema>,
     /// The sandbox `code_execution` runs in; `None` leaves the tool out.
     sandbox: Option<Arc<Sandbox>>,
@@ -403,10 +420,19 @@ struct Bridge {
 
 impl WebTransport for Bridge {
     fn get(&self, url: &str, accept: &str) -> Result<Page, ToolError> {
+        self.get_with(url, accept, &[])
+    }
+
+    fn get_with(
+        &self,
+        url: &str,
+        accept: &str,
+        headers: &[(String, String)],
+    ) -> Result<Page, ToolError> {
         let handle = tokio::runtime::Handle::try_current()
             .map_err(|_| ToolError::new("web_unavailable", "no runtime for the web client"))?;
         let page = handle
-            .block_on(self.client.get(url, accept))
+            .block_on(self.client.get_with(url, accept, headers))
             .map_err(|e| ToolError::new(e.code, e.message))?;
         Ok(Page {
             status: page.status,
@@ -503,9 +529,20 @@ impl ServerTools {
         if settings.advisor.enabled {
             schemas.push(ADVISOR_SCHEMA.clone());
         }
+        // pages built by scripts: a Playwright browser in its own container (T299)
+        let renderer: Option<Arc<dyn PageRenderer>> = if settings.web.render_url.trim().is_empty() {
+            None
+        } else {
+            Some(Arc::new(super::render::PlaywrightRenderer::new(
+                &settings.web.render_url,
+                Duration::from_secs(settings.web.timeout_seconds.max(1) * 3),
+                usize::try_from(DOCUMENT_CHARS).unwrap_or(usize::MAX),
+            )?))
+        };
         Ok(Some(Self {
             settings,
             web,
+            renderer,
             search_web,
             schemas,
             sandbox,
@@ -603,6 +640,7 @@ impl ServerTools {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let renderer = self.renderer.clone();
         let (web, search_web, settings, root) = (
             Arc::clone(&self.web),
             self.search_web.clone(),
@@ -617,6 +655,12 @@ impl ServerTools {
                 let mut ctx = Self::context(&settings, &root)?.with_web(web);
                 if let Some(search) = search_web {
                     ctx = ctx.with_search_web(search);
+                }
+                if let Some(renderer) = renderer {
+                    ctx = ctx.with_renderer(renderer);
+                }
+                if let Some(key) = &settings.paper_key {
+                    ctx = ctx.with_paper_key(key.0.clone());
                 }
                 Ok::<Value, String>(Registry::server_web(ctx).call(&owned, &args))
             }

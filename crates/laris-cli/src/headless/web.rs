@@ -16,9 +16,18 @@ pub struct WebBridge {
 
 impl WebTransport for WebBridge {
     fn get(&self, url: &str, accept: &str) -> Result<Page, ToolError> {
+        self.get_with(url, accept, &[])
+    }
+
+    fn get_with(
+        &self,
+        url: &str,
+        accept: &str,
+        headers: &[(String, String)],
+    ) -> Result<Page, ToolError> {
         let page = self
             .runtime
-            .block_on(self.client.get(url, accept))
+            .block_on(self.client.get_with(url, accept, headers))
             .map_err(|e| ToolError::new(e.code, e.message))?;
         Ok(Page {
             status: page.status,

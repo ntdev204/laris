@@ -10,6 +10,7 @@ use crate::context::Context;
 use crate::error::ToolError;
 use crate::names::{PAPER_SEARCH, WEB_FETCH, WEB_SEARCH};
 use crate::registry::LocalTool;
+use laris_config::settings::PaperSource;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, OnceLock};
@@ -36,11 +37,40 @@ pub trait WebTransport: Send + Sync {
     /// `GET url` with an `Accept` header.
     fn get(&self, url: &str, accept: &str) -> Result<Page, ToolError>;
 
+    /// `GET url` with extra headers (an API key), which a redirect to another host drops. A transport that cannot
+    /// send headers sends none.
+    fn get_with(
+        &self,
+        url: &str,
+        accept: &str,
+        _headers: &[(String, String)],
+    ) -> Result<Page, ToolError> {
+        self.get(url, accept)
+    }
+
     /// Whether the site lets a program read `url` (its `robots.txt`); `robots_disallowed` when it does not.
     /// A bare transport judges nothing; [`super::Polite`] asks the site.
     fn allowed(&self, _url: &str) -> Result<(), ToolError> {
         Ok(())
     }
+}
+
+/// A page as a browser shows it, after its scripts ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    /// Address the browser ended on.
+    pub url: String,
+    /// The page's title.
+    pub title: String,
+    /// The text a person sees.
+    pub text: String,
+}
+
+/// A browser for pages built by scripts (T299: Playwright). Only a page that answered and gave almost no text is
+/// rendered; a page that refused stays refused.
+pub trait PageRenderer: Send + Sync {
+    /// Opens `url` and returns its visible text.
+    fn render(&self, url: &str) -> Result<Rendered, ToolError>;
 }
 
 /// The host of an address, lowercased, without the port.
@@ -152,6 +182,7 @@ fn run_fetch(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
     } else {
         String::from_utf8_lossy(&page.body).into_owned()
     };
+    let is_html = !is_pdf && (kind.contains("html") || (kind.is_empty() && text.contains("<html")));
     let (title, body) = if is_pdf {
         if page.truncated {
             return Err(ToolError::new(
@@ -187,6 +218,27 @@ fn run_fetch(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
             format!("this is {kind}, not text"),
         ));
     };
+    // a page built by scripts gives almost no text in its HTML: a browser renders it (T299). Only a page that
+    // answered is rendered; a refusal never reaches the browser
+    let (mut title, mut body, mut final_url) = (title, body, page.url.clone());
+    if is_html
+        && body.chars().count() < ctx.web_settings.render_min_chars as usize
+        && let Some(renderer) = &ctx.renderer
+    {
+        match renderer.render(&page.url) {
+            Ok(shown) if blocked(&ctx.web_settings.blocked_domains, &shown.url) => {
+                return Err(ToolError::new(
+                    "domain_blocked",
+                    "the page led to a site on the deployment's list of blocked domains",
+                ));
+            }
+            Ok(shown) if shown.text.chars().count() > body.chars().count() => {
+                read_by = Some("browser");
+                (title, body, final_url) = (shown.title, shown.text, shown.url);
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
     // a page with almost no text (a script redirect, a check page) about a paper: the paper's record instead
     if !is_pdf
         && body.chars().count() < 300
@@ -198,7 +250,7 @@ fn run_fetch(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
     let cut = body.chars().count() > limit;
     let content: String = body.chars().take(limit).collect();
     Ok(
-        json!({"url": page.url, "status": page.status, "title": title, "content": content,
+        json!({"url": final_url, "status": page.status, "title": title, "content": content,
               "truncated": cut || page.truncated, "read_by": read_by}),
     )
 }
@@ -688,15 +740,41 @@ fn run_paper_search(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
         .ok_or_else(|| ToolError::new("web_unavailable", "the web tools are off"))?;
     let wanted = opt_u64(args, "max_results")
         .map_or(u64::from(ctx.web_settings.max_results), |n| n.clamp(1, 20));
-    let mut filters = Vec::new();
-    if args
+    let open_only = args
         .get("open_access_only")
         .and_then(Value::as_bool)
-        .unwrap_or(true)
-    {
+        .unwrap_or(true);
+    let from_year = opt_u64(args, "from_year");
+    let settings = &ctx.web_settings;
+    let scholar = match settings.paper_source {
+        PaperSource::SemanticScholar => true,
+        PaperSource::Auto => ctx.paper_key.is_some(),
+        PaperSource::Openalex => false,
+    } && !settings.semantic_scholar_url.is_empty();
+    let mut note = None;
+    if scholar {
+        match scholar_search(ctx, transport.as_ref(), query, wanted, open_only, from_year) {
+            Ok(found) => return Ok(found),
+            Err(e)
+                if settings.paper_source == PaperSource::Auto
+                    && !settings.paper_search_url.is_empty() =>
+            {
+                note = Some(format!(
+                    "Semantic Scholar did not answer ({}); these results come from OpenAlex",
+                    e.code
+                ));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if settings.paper_search_url.is_empty() {
+        return Err(ToolError::new("search_failed", "no paper index is set"));
+    }
+    let mut filters = Vec::new();
+    if open_only {
         filters.push("is_oa:true".to_owned());
     }
-    if let Some(year) = opt_u64(args, "from_year") {
+    if let Some(year) = from_year {
         filters.push(format!("from_publication_date:{year}-01-01"));
     }
     let parsed = works_query(
@@ -710,7 +788,136 @@ fn run_paper_search(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
         .as_array()
         .map(|works| works.iter().map(paper_of).collect())
         .unwrap_or_default();
-    Ok(json!({"query": query, "total": parsed["meta"]["count"], "results": papers}))
+    let mut out = json!({"query": query, "source": "openalex", "total": parsed["meta"]["count"], "results": papers});
+    if let Some(note) = note {
+        out["note"] = json!(note);
+    }
+    Ok(out)
+}
+
+/// Fields asked of Semantic Scholar.
+const SCHOLAR_FIELDS: &str =
+    "title,year,authors,externalIds,openAccessPdf,abstract,url,venue,citationCount";
+
+/// Semantic Scholar's paper search (T299). With a key it allows about one request a second: the transport paces
+/// each host, and a busy answer (429) is waited out twice before giving up.
+fn scholar_search(
+    ctx: &Context,
+    transport: &dyn WebTransport,
+    query: &str,
+    wanted: u64,
+    open_only: bool,
+    from_year: Option<u64>,
+) -> Result<Value, ToolError> {
+    let base = &ctx.web_settings.semantic_scholar_url;
+    let joiner = if base.contains('?') { '&' } else { '?' };
+    let mut url = format!(
+        "{base}{joiner}query={}&limit={wanted}&fields={SCHOLAR_FIELDS}",
+        percent_encode(query)
+    );
+    if open_only {
+        url.push_str("&openAccessPdf");
+    }
+    if let Some(year) = from_year {
+        url.push_str(&format!("&year={year}-"));
+    }
+    let headers: Vec<(String, String)> = ctx
+        .paper_key
+        .iter()
+        .map(|k| ("x-api-key".to_owned(), k.trim().to_owned()))
+        .collect();
+    let mut page = transport.get_with(&url, "application/json", &headers)?;
+    for wait in [1_500, 3_000] {
+        if page.status != 429 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        page = transport.get_with(&url, "application/json", &headers)?;
+    }
+    match page.status {
+        200..=299 => {}
+        401 | 403 => {
+            return Err(ToolError::new(
+                "paper_key_rejected",
+                "Semantic Scholar refused the API key; the operator needs a new one",
+            ));
+        }
+        429 => {
+            return Err(ToolError::new(
+                "search_busy",
+                "Semantic Scholar is busy (429)",
+            ));
+        }
+        status => {
+            return Err(ToolError::new(
+                "search_failed",
+                format!("Semantic Scholar answered {status}"),
+            ));
+        }
+    }
+    let parsed: Value = serde_json::from_slice(&page.body).map_err(|_| {
+        ToolError::new("search_failed", "Semantic Scholar did not answer with JSON")
+    })?;
+    let papers: Vec<Value> = parsed["data"]
+        .as_array()
+        .map(|found| found.iter().map(scholar_paper).collect())
+        .unwrap_or_default();
+    Ok(
+        json!({"query": query, "source": "semantic_scholar", "total": parsed["total"], "results": papers}),
+    )
+}
+
+/// One paper of a Semantic Scholar answer, in the shape of [`paper_of`].
+fn scholar_paper(paper: &Value) -> Value {
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_owned();
+    let authors: Vec<String> = paper["authors"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| text(&x["name"]))
+                .filter(|n| !n.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let shown = if authors.len() > 4 {
+        format!("{} et al.", authors[..3].join(", "))
+    } else {
+        authors.join(", ")
+    };
+    let ids = &paper["externalIds"];
+    let doi = text(&ids["DOI"]);
+    let doi = if doi.is_empty() {
+        doi
+    } else {
+        format!("https://doi.org/{doi}")
+    };
+    // the open archive first: arXiv answers a program, a publisher's page often does not
+    let mut pdfs: Vec<String> = Vec::new();
+    let arxiv = text(&ids["ArXiv"]);
+    if !arxiv.is_empty() {
+        pdfs.push(format!("https://arxiv.org/pdf/{arxiv}"));
+    }
+    let open = text(&paper["openAccessPdf"]["url"]);
+    if open.starts_with("http") && !pdfs.contains(&open) {
+        pdfs.push(open);
+    }
+    let landing = [text(&paper["url"]), doi.clone()]
+        .into_iter()
+        .find(|u| !u.is_empty())
+        .unwrap_or_default();
+    let abstract_text: String = text(&paper["abstract"]).chars().take(1_500).collect();
+    json!({
+        "title": collapse(&text(&paper["title"])),
+        "year": paper["year"],
+        "authors": shown,
+        "doi": doi,
+        "url": landing,
+        "pdf_url": pdfs.first().cloned().unwrap_or_default(),
+        "other_pdf_urls": pdfs.get(1..).unwrap_or_default(),
+        "abstract": abstract_text,
+        "venue": text(&paper["venue"]),
+        "citations": paper["citationCount"],
+    })
 }
 
 /// One page of the works index for `query`.

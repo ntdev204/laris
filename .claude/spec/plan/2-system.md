@@ -229,8 +229,10 @@ Status: done 2026-11-30 (T294, T295, T296, T297).
 ### Phase 64 — Client tools and server tools
 Goal: the tools follow Claude's split: client tools on the user's machine, server tools on the server for every
 client. Owner direction 2026-11-30 (T298, D77, ADR-027), for the study of system design.
-Tasks: T298
+Tasks: T298, T299
 Exit criteria:
+- `paper_search` uses Semantic Scholar with the server's key, OpenAlex otherwise; pages built by scripts are read
+  through a Playwright browser container (T299, D78).
 - Client: `str_replace_based_edit_tool`, `bash`, `memory` (`/memories`), `browser_*` over an MCP browser server.
 - Server: `web_search` through SearXNG JSON, `web_fetch` polite (agent with contact, robots.txt, pacing, cache,
   blocked domains), `paper_search`, `code_execution` in the sandbox without network, `advisor` from the served model.

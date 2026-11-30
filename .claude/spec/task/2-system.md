@@ -2451,3 +2451,29 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   và đặt claude làm co-author, làm với mục đích học tập thiết kế hệ thống"). Owner choices: Claude's names, browser via
   MCP, SearXNG + OpenAlex, advisor = the served model reasoning. The SearXNG image is not pinned yet
   (`LARIS_SEARXNG_IMAGE`): the owner pins a dated tag before a release.
+
+### T299 — Semantic Scholar for papers, Playwright for pages built by scripts
+- Requirements: SR-C7
+- Depends: T298
+- Deliverables:
+  - `laris-model-client`: `WebClient::get_with` (headers to the first host only)
+  - `laris-config`: `web.paper_source` (`auto`, `semantic_scholar`, `openalex`), `semantic_scholar_url`,
+    `render_url`, `render_min_chars`
+  - `laris-tools`: `WebTransport::get_with`, `PageRenderer`, `Rendered`, `Context::with_paper_key`,
+    `with_renderer`; `paper_search` through Semantic Scholar (arXiv first, 429 waited out, OpenAlex fallback with a
+    note, `source`); `web_fetch` renders a thin HTML page (`read_by: browser`); tests `papers_and_render.rs`
+  - `laris-server`: `policy/render.rs` (`PlaywrightRenderer`, MCP over HTTP, one session per page);
+    `ServerToolSettings::paper_key` (`Secret`); `LARIS_SERVER__WEB_PAPER_SOURCE`, `_SEMANTIC_SCHOLAR_URL`,
+    `_RENDER_URL`, `_RENDER_MIN_CHARS`, `LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE`; live checks `tests/live_web.rs`
+    (ignored)
+  - Docker: `playwright` service (`mcr.microsoft.com/playwright/mcp:v0.0.85`, network `render`), secret
+    `semantic_scholar_key` (`init-secrets.sh` creates it empty)
+  - Docs: `docs/guide/CLIENT.md` (Playwright MCP for the terminal), ADR-027 A1
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`,
+  `docker compose config`; live (by hand): Semantic Scholar with the owner's key, Playwright container rendering
+- Status: done
+- Note: 2026-11-30 (owner: "dùng thêm playwright, tìm báo có thể dùng semantic scholar api (trong .env tôi có để api
+  key, nếu không dùng được thì báo lại để tôi xin cấp key mới)"). The key in `.env` (`S2ORC_API_KEY`) works: a wrong
+  key gets 403, it got 200 (one 429 first: about one request a second). Chromium does not start on a read-only file
+  system, so the browser container's stays writable. The terminal's Playwright MCP was not run live (no Chromium
+  installed on this machine).

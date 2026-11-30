@@ -40,4 +40,4 @@ pub use glob::glob_to_regex;
 pub use mcp::{McpLaunch, McpRemote, McpSpec, McpState, McpStatus};
 pub use registry::{LocalTool, Registry, RemoteTools, ToolInfo, function_schema};
 pub use scope::Scope;
-pub use server::{Page, Polite, PoliteSettings, WebTransport};
+pub use server::{Page, PageRenderer, Polite, PoliteSettings, Rendered, WebTransport};

@@ -15,6 +15,7 @@ pub mod guard;
 pub mod integrity;
 pub mod reasoning;
 pub mod reasoning_pg;
+pub mod render;
 mod routes;
 pub mod server_tools;
 pub mod skills;
@@ -288,6 +289,45 @@ impl PolicyConfig {
                 v.clone_into(slot);
             }
         }
+        if let Some(v) = get("LARIS_SERVER__WEB_SEMANTIC_SCHOLAR_URL") {
+            v.clone_into(&mut web.semantic_scholar_url);
+        }
+        if let Some(v) = get("LARIS_SERVER__WEB_RENDER_URL") {
+            v.clone_into(&mut web.render_url);
+        }
+        if let Some(n) = number("LARIS_SERVER__WEB_RENDER_MIN_CHARS", 0)? {
+            web.render_min_chars = u32::try_from(n).unwrap_or(u32::MAX);
+        }
+        if let Some(v) = get("LARIS_SERVER__WEB_PAPER_SOURCE") {
+            use laris_config::settings::PaperSource;
+            web.paper_source = match v.trim() {
+                "auto" => PaperSource::Auto,
+                "semantic_scholar" => PaperSource::SemanticScholar,
+                "openalex" => PaperSource::Openalex,
+                _ => {
+                    return Err(PolicyError::Invalid {
+                        name: "LARIS_SERVER__WEB_PAPER_SOURCE",
+                        reason: "expected auto, semantic_scholar or openalex",
+                    });
+                }
+            };
+        }
+        // Semantic Scholar's key: a Docker secret file, or the value itself; an empty file means no key
+        if let Some(path) =
+            get("LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE").filter(|p| !p.trim().is_empty())
+        {
+            let key = std::fs::read_to_string(path.trim()).map_err(|_| PolicyError::Invalid {
+                name: "LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE",
+                reason: "the file cannot be read",
+            })?;
+            cfg.server_tools.paper_key =
+                Some(server_tools::Secret(key.trim().to_owned())).filter(|k| !k.0.is_empty());
+        } else if let Some(key) =
+            get("LARIS_SERVER__SEMANTIC_SCHOLAR_KEY").filter(|k| !k.trim().is_empty())
+        {
+            cfg.server_tools.paper_key = Some(server_tools::Secret(key.trim().to_owned()));
+        }
+        let web = &mut cfg.server_tools.web;
         if let Some(b) = flag("LARIS_SERVER__WEB_RESPECT_ROBOTS")? {
             web.respect_robots = b;
         }
