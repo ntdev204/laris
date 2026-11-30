@@ -28,6 +28,8 @@ pub struct BrowserTools {
     prefix: String,
     /// The server's tools by their own name (`browser_click`, ...).
     targets: Vec<String>,
+    /// Whether the server names an element by `target` (Playwright MCP from 0.0.85) instead of `ref`.
+    by_target: bool,
     /// The element last clicked: where `browser_type` types.
     focus: Option<String>,
 }
@@ -220,10 +222,18 @@ impl BrowserTools {
             .iter()
             .filter_map(|s| s.function.name.strip_prefix(&prefix).map(str::to_owned))
             .collect();
+        let by_target = inner.schemas().iter().any(|s| {
+            s.function.name == format!("{prefix}browser_click")
+                && s.function
+                    .parameters
+                    .as_ref()
+                    .is_some_and(|p| p["properties"].get("target").is_some())
+        });
         let wrapped = Self {
             inner,
             prefix,
             targets,
+            by_target,
             focus: None,
         };
         if wrapped.offered().next().is_none() {
@@ -240,6 +250,15 @@ impl BrowserTools {
         members()
             .into_iter()
             .filter(|m| m.needs.iter().any(|n| self.has(n)))
+    }
+
+    /// The arguments naming an element, in the form the server takes, with `extra` added.
+    fn element(&self, element: impl Into<String>, reference: &str, extra: Value) -> Value {
+        let mut out = extra;
+        let key = if self.by_target { "target" } else { "ref" };
+        out["element"] = json!(element.into());
+        out[key] = json!(reference);
+        out
     }
 
     fn send(&mut self, target: &str, arguments: Value) -> Result<Value, ToolError> {
@@ -302,7 +321,7 @@ impl BrowserTools {
             "left_click" | "right_click" | "double_click" => {
                 let reference = the_ref(args)?;
                 let mut arguments =
-                    json!({"element": format!("element {reference}"), "ref": reference});
+                    self.element(format!("element {reference}"), &reference, json!({}));
                 if member == "right_click" {
                     arguments["button"] = json!("right");
                 }
@@ -320,7 +339,7 @@ impl BrowserTools {
                 let reference = the_ref(args)?;
                 self.send(
                     "browser_hover",
-                    json!({"element": format!("element {reference}"), "ref": reference}),
+                    self.element(format!("element {reference}"), &reference, json!({})),
                 )
             }
             "type" => {
@@ -333,7 +352,11 @@ impl BrowserTools {
                 })?;
                 self.send(
                     "browser_type",
-                    json!({"element": format!("element {reference}"), "ref": reference, "text": text}),
+                    self.element(
+                        format!("element {reference}"),
+                        &reference,
+                        json!({"text": text}),
+                    ),
                 )
             }
             "key" => {
@@ -357,7 +380,7 @@ impl BrowserTools {
                 match args.get("value") {
                     Some(Value::Bool(_)) => self.send(
                         "browser_click",
-                        json!({"element": element, "ref": reference}),
+                        self.element(element.clone(), &reference, json!({})),
                     ),
                     Some(value) => {
                         let text = value
@@ -367,7 +390,11 @@ impl BrowserTools {
                             // a list takes the option; a field refuses it, and is typed into instead
                             let chosen = self.send(
                                 "browser_select_option",
-                                json!({"element": element, "ref": reference, "values": [text]}),
+                                self.element(
+                                    element.clone(),
+                                    &reference,
+                                    json!({"values": [text]}),
+                                ),
                             );
                             if chosen.is_ok() {
                                 return chosen;
@@ -375,7 +402,7 @@ impl BrowserTools {
                         }
                         self.send(
                             "browser_type",
-                            json!({"element": element, "ref": reference, "text": text}),
+                            self.element(element.clone(), &reference, json!({"text": text})),
                         )
                     }
                     None => Err(ToolError::new(
@@ -545,5 +572,51 @@ mod tests {
         );
         assert_eq!(asked[3].1, json!({"key": "Control+a"}));
         assert_eq!(asked[4].1, json!({"key": "Enter"}));
+    }
+
+    /// Playwright MCP 0.0.85 names an element by `target`; its schema says so.
+    struct Targeted(std::sync::Arc<std::sync::Mutex<Vec<Value>>>);
+
+    impl RemoteTools for Targeted {
+        fn schemas(&self) -> Vec<ToolSchema> {
+            let element = json!({"type": "object", "properties": {"element": {"type": "string"},
+                                 "target": {"type": "string"}}, "required": ["target"]});
+            vec![
+                function_schema("mcp__pw__browser_click", "x", element.clone()),
+                function_schema("mcp__pw__browser_type", "x", element),
+            ]
+        }
+        fn call(&mut self, _name: &str, arguments: &Args) -> Result<Value, ToolError> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(Value::Object(arguments.clone()));
+            Ok(json!({"content": "ok"}))
+        }
+    }
+
+    #[test]
+    fn a_server_that_takes_a_target_gets_one() {
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let Ok(mut browser) =
+            BrowserTools::wrap(Box::new(Targeted(std::sync::Arc::clone(&asked))), "pw")
+        else {
+            panic!("tools");
+        };
+        browser
+            .call(
+                "browser_left_click",
+                &args(json!({"target": {"type": "ref", "ref": "e13"}})),
+            )
+            .unwrap();
+        browser
+            .call("browser_type", &args(json!({"text": "hi"})))
+            .unwrap();
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked[0], json!({"element": "element e13", "target": "e13"}));
+        assert_eq!(
+            asked[1],
+            json!({"element": "element e13", "target": "e13", "text": "hi"})
+        );
     }
 }

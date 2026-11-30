@@ -2477,3 +2477,21 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   key gets 403, it got 200 (one 429 first: about one request a second). Chromium does not start on a read-only file
   system, so the browser container's stays writable. The terminal's Playwright MCP was not run live (no Chromium
   installed on this machine).
+
+### T300 — The terminal's browser runs on a real Playwright MCP
+- Requirements: SR-C7
+- Depends: T299
+- Deliverables:
+  - `laris-tools` `mcp.rs`: every MCP server gets `TMPDIR`, `TMP` and `TEMP` in its own folder (`<home>/tmp`); the
+    sandbox keeps the system's temporary folder read-only and Playwright could not start its browser
+  - `laris-tools` `client/browser.rs`: an element goes as `target` to a server whose `browser_click` schema has one
+    (Playwright MCP 0.0.85), as `ref` otherwise; unit test `a_server_that_takes_a_target_gets_one`
+  - Live test `crates/laris-tools/tests/live_browser.rs` (ignored): Playwright MCP 0.0.85 in the sandbox, navigate,
+    page text, snapshot, click by reference, back
+  - `docs/guide/CLIENT.md`: Chromium install, `--browser=chromium`, `PLAYWRIGHT_BROWSERS_PATH`
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+  live (by hand): `live_browser` passed on 2026-11-30
+- Status: done
+- Note: 2026-11-30 (owner: "cài chromium rồi thử browser"). Chromium 1254 installed with Playwright 0.0.85. The first
+  live run failed on the read-only `/tmp`, then on Google Chrome (the default channel) not starting in the sandbox,
+  then on `browser_click` refusing `ref`: the three fixes above.

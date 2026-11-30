@@ -90,6 +90,10 @@ impl Server {
             .ok_or("no sandbox on this machine, so no server is started")?;
         std::fs::create_dir_all(&launch.home)
             .map_err(|e| format!("cannot make its folder: {e}"))?;
+        // the sandbox keeps the system's temporary folder read-only: the server gets one in the folder it may write
+        // (Playwright makes its artifacts folder there, T300)
+        let tmp = launch.home.join("tmp");
+        std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot make its folder: {e}"))?;
         let mut argv = vec![spec.command.clone().into()];
         argv.extend(spec.args.iter().map(Into::into));
         let mut process = sandbox
@@ -99,6 +103,9 @@ impl Server {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &launch.home)
+            .env("TMPDIR", &tmp)
+            .env("TMP", &tmp)
+            .env("TEMP", &tmp)
             .envs(spec.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&launch.home)
             .stdin(Stdio::piped())
