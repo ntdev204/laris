@@ -860,6 +860,12 @@ struct Run {
     backlog: Option<VecDeque<String>>,
     /// The model was asked to call the analysis, once (T297).
     gap_forced: bool,
+    /// Visible text reached the client in this answer; an answer never ends without it (T305).
+    answered: bool,
+    /// The model was asked once more, without tools, for an answer that had no text yet (T305).
+    retried: bool,
+    /// When the client last heard from a step whose output is held, so a long step does not look stalled (T305).
+    beat: std::time::Instant,
     server_records: Vec<serde_json::Value>,
     server_done: std::collections::HashMap<(String, String), String>,
     library: server_tools::Library,
@@ -896,6 +902,20 @@ fn gap_view(
         "candidates": analysis.candidates,
         "ranking": analysis.ranking,
         "audit": audit,
+    })
+}
+
+/// How often a step whose output is held tells the client it goes on (T305).
+const BEAT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether a chunk carries something for the user: visible text, or tool calls the client runs.
+fn has_text(chunk: &ChatResponseChunk) -> bool {
+    chunk.choices.iter().any(|c| {
+        !c.delta.tool_calls.is_empty()
+            || c.delta
+                .content
+                .as_deref()
+                .is_some_and(|t| !t.trim().is_empty())
     })
 }
 
@@ -1437,6 +1457,10 @@ impl Run {
         ) + self.gap_calls;
         if self.steps > self.policy.skills.max_loads() + brain_steps + server_steps + 1 {
             if self.answer_due {
+                // the model still asked for tools: the answer ends, never without text (T305)
+                if self.answer_anyway().await {
+                    return true;
+                }
                 let done = self
                     .filter
                     .chunk(ChunkDelta::default(), Some(FinishReason::Stop));
@@ -1501,14 +1525,78 @@ impl Run {
     fn emit(&mut self, out: Vec<ChatResponseChunk>) {
         if self.holds() {
             self.held.extend(out);
+            // the client hears that the step goes on, without its text: a long held step is no stalled stream
+            if !self.held.is_empty() && self.beat.elapsed() >= BEAT {
+                self.beat = std::time::Instant::now();
+                self.queue.push_back(Ok(self.heartbeat()));
+            }
         } else {
+            self.answered |= out.iter().any(has_text);
             self.queue.extend(out.into_iter().map(Ok));
         }
     }
 
     /// The held output goes to the client.
     fn release(&mut self) {
+        self.answered |= self.held.iter().any(has_text);
         self.queue.extend(self.held.drain(..).map(Ok));
+    }
+
+    /// A chunk with nothing in it: the stream is alive.
+    fn heartbeat(&self) -> ChatResponseChunk {
+        ChatResponseChunk {
+            id: self.id.clone(),
+            object: ChunkObject::default(),
+            model: String::new(),
+            laris: None,
+            choices: Vec::new(),
+            usage: None,
+            extra: Map::new(),
+        }
+    }
+
+    /// The answer would end without text (T305): the model is asked once more, without tools, to write it from what
+    /// was read; `true` when that step started. When it already was, the server says so in a few lines instead.
+    async fn answer_anyway(&mut self) -> bool {
+        if self.answered {
+            return false;
+        }
+        if !self.retried {
+            self.retried = true;
+            self.answer_due = true;
+            self.gap_forced = true; // nothing is held any more: the answer goes straight to the client
+            self.request.tools.clear();
+            self.request.extra.remove("tool_choice");
+            self.note(
+                "The answer so far has no text for the user. Do not call any tool. Write the final answer now, in the \
+                 user's language, from the results and summaries above; say what could not be read or done.",
+            );
+            if self.start().await {
+                return true;
+            }
+        }
+        let read: Vec<String> = self
+            .library
+            .papers
+            .iter()
+            .map(|p| format!("- {}", p.title))
+            .collect();
+        let mut text = String::from(
+            "The model ended this answer without writing it. Please send the question again.",
+        );
+        if !read.is_empty() {
+            text.push_str(&format!("\n\nPapers read for it:\n{}", read.join("\n")));
+        }
+        let out = self.filter.chunk(
+            ChunkDelta {
+                content: Some(text),
+                ..ChunkDelta::default()
+            },
+            None,
+        );
+        self.answered = true;
+        self.queue.push_back(Ok(out));
+        false
     }
 
     /// The step ended without the analysis although papers were read: its text is dropped and the server reads what
@@ -1659,6 +1747,9 @@ fn filtered(
         held: Vec::new(),
         backlog: None,
         gap_forced: false,
+        answered: false,
+        retried: false,
+        beat: std::time::Instant::now(),
         server_records: Vec::new(),
         server_done: std::collections::HashMap::new(),
         library: server_tools::Library::default(),
@@ -1734,6 +1825,9 @@ fn filtered(
                         continue;
                     }
                     run.release();
+                    if run.answer_anyway().await {
+                        continue;
+                    }
                     if let Some(total) = run.usage.take() {
                         let mut event = run.meta(&[]);
                         event.laris = None;
