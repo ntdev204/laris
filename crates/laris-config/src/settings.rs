@@ -291,6 +291,9 @@ pub struct Mcp {
     pub enabled: bool,
     /// Servers by name; the name becomes part of the tool names (`mcp__<name>__<tool>`).
     pub servers: BTreeMap<String, McpServer>,
+    /// The server that drives a browser (for example Playwright MCP): its tools are offered as the browser toolset
+    /// (`browser_navigate`, `browser_read_page`, ...) instead of under their own names (T298). Empty: no browser.
+    pub browser: String,
 }
 
 impl Default for Mcp {
@@ -298,24 +301,28 @@ impl Default for Mcp {
         Self {
             enabled: true,
             servers: BTreeMap::new(),
+            browser: String::new(),
         }
     }
 }
 
-/// The web tools `WebSearch` and `WebFetch` (SR-H17): they run in the client, with the client's address.
+/// The web tools `web_search`, `web_fetch` and `paper_search` (SR-H17): server tools since T298, run by the LARIS
+/// server with the server's address. They reach the network as a well-known program: search APIs only, an honest
+/// `User-Agent`, the site's `robots.txt`, one request at a time per site, a cache.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Web {
     /// Whether the web tools are offered.
     pub enabled: bool,
-    /// Address of the HTML search page; the query is added as `q`. Empty turns `WebSearch` off.
+    /// Address of the search API, a SearXNG instance (`/search`; the query is added as `q` with `format=json`). Empty
+    /// leaves the encyclopedia and the works index as the only places `web_search` asks.
     pub search_url: String,
-    /// Address of a MediaWiki search API (`action=query&list=search`, no key) that `WebSearch` also asks when the search
+    /// Address of a MediaWiki search API (`action=query&list=search`, no key) that `web_search` also asks when the search
     /// page refuses or finds too little; a Vietnamese query goes to the `vi.` site of a Wikipedia address. Empty turns
     /// the fallback off.
     pub fallback_search_url: String,
     /// Address of a scholarly works API with the OpenAlex interface (`search`, `per-page`, `filter`, `select`); no key
-    /// is needed. Empty turns `PaperSearch` off.
+    /// is needed. Empty turns `paper_search` off.
     pub paper_search_url: String,
     /// Seconds one request may take, redirects included.
     #[schemars(extend("minimum" = 1))]
@@ -328,22 +335,55 @@ pub struct Web {
     /// Most search results returned.
     #[schemars(extend("minimum" = 1))]
     pub max_results: u32,
-    /// `User-Agent` sent.
+    /// `User-Agent` sent: the program's own name and version, never a browser's. `contact` is added to it.
     pub user_agent: String,
+    /// How a site's owner reaches the operator (an address or a page), added to the `User-Agent` as `+contact`.
+    pub contact: String,
+    /// Follow each site's `robots.txt` before a page is read.
+    pub respect_robots: bool,
+    /// The product token matched against the groups of `robots.txt`.
+    pub robots_agent: String,
+    /// Least milliseconds between two requests to one site.
+    pub host_interval_ms: u64,
+    /// Seconds a page read is answered from the cache; 0 keeps none.
+    pub cache_seconds: u64,
+    /// Most pages kept in the cache.
+    #[schemars(extend("minimum" = 1))]
+    pub cache_entries: u32,
+    /// Domains never searched or read (a domain covers its subdomains).
+    pub blocked_domains: Vec<String>,
+}
+
+impl Web {
+    /// The `User-Agent` with the contact: `laris/1.7.1 (+https://example.org/bot)`.
+    pub fn agent(&self) -> String {
+        if self.contact.trim().is_empty() {
+            self.user_agent.clone()
+        } else {
+            format!("{} (+{})", self.user_agent, self.contact.trim())
+        }
+    }
 }
 
 impl Default for Web {
     fn default() -> Self {
         Self {
             enabled: true,
-            search_url: "https://html.duckduckgo.com/html/".to_owned(),
+            search_url: String::new(),
             fallback_search_url: "https://en.wikipedia.org/w/api.php".to_owned(),
             paper_search_url: "https://api.openalex.org/works".to_owned(),
             timeout_seconds: 20,
             max_bytes: 2 * 1024 * 1024,
             max_redirects: 5,
             max_results: 8,
-            user_agent: "Mozilla/5.0 (compatible; Laris)".to_owned(),
+            user_agent: concat!("laris/", env!("CARGO_PKG_VERSION")).to_owned(),
+            contact: String::new(),
+            respect_robots: true,
+            robots_agent: "laris".to_owned(),
+            host_interval_ms: 1_000,
+            cache_seconds: 900,
+            cache_entries: 256,
+            blocked_domains: Vec::new(),
         }
     }
 }
@@ -556,33 +596,33 @@ impl Default for Agent {
     }
 }
 
-/// Limits of the local tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`, `Bash`, `save_memory`, skills) and of every
+/// Limits of the client tools (the text editor, `glob`, `grep`, `bash`, `memory`, skills) and of every
 /// tool result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Tools {
-    /// Time a `Bash` command gets when it names none, in seconds.
+    /// Time a `bash` command gets when it names none, in seconds.
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub bash_default_timeout_seconds: f64,
-    /// Longest time a `Bash` command may ask for, in seconds.
+    /// Longest time a `bash` command may ask for, in seconds.
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub bash_max_timeout_seconds: f64,
-    /// Characters of `Bash` output kept.
+    /// Characters of `bash` output kept.
     #[schemars(range(min = 1))]
     pub bash_output_max_chars: u32,
-    /// Lines `Read` returns at most.
+    /// Lines a `view` of the text editor returns at most.
     #[schemars(range(min = 1))]
     pub read_max_lines: u32,
-    /// Files `Glob` lists at most.
+    /// Files `glob` lists at most.
     #[schemars(range(min = 1))]
     pub glob_max_results: u32,
-    /// Matches `Grep` returns at most.
+    /// Matches `grep` returns at most.
     #[schemars(range(min = 1))]
     pub grep_max_results: u32,
-    /// Files larger than this are not searched by `Grep`, in bytes.
+    /// Files larger than this are not searched by `grep`, in bytes.
     #[schemars(range(min = 1))]
     pub grep_max_file_bytes: u64,
-    /// Largest file `Read`, `Write` and `Edit` handle, in bytes.
+    /// Largest file the text editor and the memory tool handle, in bytes.
     #[schemars(range(min = 1))]
     pub edit_max_bytes: u64,
     /// Edits kept for `/rewind`.

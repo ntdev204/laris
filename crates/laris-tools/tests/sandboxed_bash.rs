@@ -69,14 +69,14 @@ fn rig(name: &str, sandboxed: bool, python: Option<PythonEnv>) -> Rig {
     }
     Rig {
         project,
-        registry: Registry::with_local_tools(ctx),
+        registry: Registry::client(ctx),
     }
 }
 
 impl Rig {
     fn bash(&mut self, command: &str) -> Value {
         self.registry
-            .call("Bash", &args(json!({"command": command})))
+            .call("bash", &args(json!({"command": command})))
     }
 }
 
@@ -97,7 +97,7 @@ fn the_time_limit_ends_a_sandboxed_command_and_everything_it_started() {
     let mut r = rig("sb-timeout", true, None);
     let started = Instant::now();
     let out = r.registry.call(
-        "Bash",
+        "bash",
         &args(json!({"command": "echo start; (sleep 30; echo late > late.txt) & sleep 30", "timeout_s": 1})),
     );
     assert!(started.elapsed() < Duration::from_secs(20), "{out}");
@@ -169,8 +169,8 @@ fn a_sandbox_that_cannot_start_stops_the_command() {
     let ctx = Context::new(&project, &Settings::default())
         .expect("context")
         .with_sandbox(Arc::new(sandbox));
-    let mut registry = Registry::with_local_tools(ctx);
-    let out = registry.call("Bash", &args(json!({"command": "echo ran > ran.txt"})));
+    let mut registry = Registry::client(ctx);
+    let out = registry.call("bash", &args(json!({"command": "echo ran > ran.txt"})));
     assert_ne!(out["exit_code"], 0, "{out}");
     assert!(!exists(&project.join("ran.txt")));
 }

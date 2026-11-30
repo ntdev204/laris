@@ -134,9 +134,24 @@ fn start_mcp(
         })
         .collect();
     let (remote, statuses) = McpRemote::start(specs, &McpLaunch { sandbox, home });
-    if !remote.is_empty()
-        && let Err(e) = registry.add_remote(Box::new(remote))
-    {
+    if remote.is_empty() {
+        return statuses;
+    }
+    // the browser server's tools are offered as the browser toolset (T298)
+    let mut source: Box<dyn laris_tools::RemoteTools> = Box::new(remote);
+    if !settings.browser.is_empty() {
+        source = match laris_tools::BrowserTools::wrap(source, &settings.browser) {
+            Ok(browser) => Box::new(browser),
+            Err(unchanged) => {
+                warnings.push(format!(
+                    "no browser: the MCP server `{}` offers no browser tool",
+                    settings.browser
+                ));
+                unchanged
+            }
+        };
+    }
+    if let Err(e) = registry.add_remote(source) {
         warnings.push(format!("MCP tools left out: {e}"));
     }
     statuses
@@ -185,31 +200,14 @@ pub fn build(
             &engine_state,
         ))
         .with_redactor(redactor.for_tools());
-    let web = &started.settings.web;
-    if web.enabled {
-        let options = laris_model_client::WebOptions {
-            timeout: std::time::Duration::from_secs(web.timeout_seconds),
-            max_bytes: usize::try_from(web.max_bytes).unwrap_or(usize::MAX),
-            max_redirects: web.max_redirects,
-            user_agent: web.user_agent.clone(),
-        };
-        match laris_model_client::WebClient::new(options) {
-            Ok(client) => {
-                ctx = ctx.with_web(Arc::new(super::web::WebBridge {
-                    client,
-                    runtime: Arc::clone(&runtime),
-                }));
-            }
-            Err(e) => warnings.push(format!("web tools left out: {}", e.message)),
-        }
-    }
+    // searching and reading the web are server tools since T298: the server runs them for this client too
     match Sandbox::detect(SandboxPolicy::workspace([started.project.clone()]), None) {
         Ok(sandbox) => ctx = ctx.with_sandbox(Arc::new(sandbox)),
         Err(e) => warnings.push(format!(
             "commands run without a sandbox on this machine: {e}"
         )),
     }
-    let mut registry = Registry::with_local_tools(ctx);
+    let mut registry = Registry::client(ctx);
     match HttpRemote::connect(Arc::clone(&client), Arc::clone(&runtime)) {
         Ok(remote) => {
             if let Err(e) = registry.add_remote(Box::new(remote)) {

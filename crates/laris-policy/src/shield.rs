@@ -300,7 +300,7 @@ impl Shield {
         let mut out = Vec::new();
         let mut texts = Vec::new();
         strings_of(&Value::Object(arguments.clone()), &mut texts);
-        if name == "Bash" {
+        if name == laris_tools::names::BASH {
             if let Some(command) = arguments.get("command").and_then(Value::as_str) {
                 out.push(command.to_owned());
                 // each command of a chain is judged on its own
@@ -337,7 +337,7 @@ impl Shield {
             }
             let echoed = squashed.chars().count() >= MIN_ECHO
                 && state.corpus.iter().any(|c| c.contains(&squashed));
-            let escape = if name == "Bash" {
+            let escape = if name == laris_tools::names::BASH {
                 self.escapes
                     .iter()
                     .find(|p| p.regex.is_match(&action))

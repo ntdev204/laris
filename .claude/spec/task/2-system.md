@@ -2421,3 +2421,33 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Status: done
 - Note: 2026-11-30. Found in the visible-Chrome demo after T296: 4 searches, 5 papers summarised (one of them the
   attachment again from arXiv), 5 found papers left "not read", no analysis call, so no tables in the chat.
+
+## Phase 64 — Client tools and server tools
+
+### T298 — Client tools and server tools after Claude's
+- Requirements: SR-C7
+- Depends: T297
+- Deliverables:
+  - `laris-tools`: `client/` (`text_editor`, `bash`, `memory`, `browser`, `edit`, `search`, `skill`, `now`) and
+    `server/` (`web`, `polite`); `names`; per-command reads (`read_only_commands`, `ToolInfo::writes_for`);
+    `Registry::client`, `Registry::server_web`
+  - `laris-model-client`: `WebOptions::trusted_hosts` (the deployment's search host alone)
+  - `laris-config`: `mcp.browser`; `web.contact`, `respect_robots`, `robots_agent`, `host_interval_ms`,
+    `cache_seconds`, `cache_entries`, `blocked_domains`; `search_url` empty by default
+  - `laris-server`: server tools for every client; `code_execution` (sandbox, a folder per answer), `advisor`
+    (`prompts/advisor.md`, `max_calls`, reasoning dropped); `LARIS_SERVER__WEB_*`, `CODE_EXECUTION*`, `ADVISOR*`
+  - `laris-policy`, `laris-cli`: rules, previews, `acceptEdits` and `!cmd` on the new names; the terminal uses the
+    server's web tools
+  - Policy 2.4.0 (owner-approved in the request): workflows renamed (research-gap 1.8.0 with `advisor`, others 2.1.0),
+    `prompts/tools.md`, `rules/40`, `prompts/advisor.md`, brain "Tool Map" 1.1.0; lock refreshed
+  - Web: labels `paper_search`, `web_search`, `web_fetch`, `code_execution`, `advisor`
+  - Docker: SearXNG service (`docker/searxng/settings.yml`, JSON on), web, code and advisor settings
+  - `docs/adr/ADR-027-client-and-server-tools.md`
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`,
+  `npm test`, `tsc --noEmit`, `npm run build`, `docker compose config`
+- Status: done
+- Note: 2026-11-30 (owner: "tách thành 2 phần: client tools (memory tool, bash tool, text editor tool, browser use
+  tool); server tool (web search tool, web fetch tool, code execution tool, advisor tool) - đây là học hỏi từ claude
+  và đặt claude làm co-author, làm với mục đích học tập thiết kế hệ thống"). Owner choices: Claude's names, browser via
+  MCP, SearXNG + OpenAlex, advisor = the served model reasoning. The SearXNG image is not pinned yet
+  (`LARIS_SEARXNG_IMAGE`): the owner pins a dated tag before a release.

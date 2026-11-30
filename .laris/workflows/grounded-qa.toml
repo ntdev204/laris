@@ -1,8 +1,8 @@
 name = "grounded-qa"
-version = "2.0.0"
+version = "2.1.0"
 description = "Answer a question strictly from the user's material, with citations and stated uncertainty."
 triggers = ["question about my documents", "what do my notes say"]
-allowed_tools = ["Grep", "Glob", "Read", "update_plan"]
+allowed_tools = ["grep", "glob", "str_replace_based_edit_tool", "update_plan"]
 max_steps = 5
 require_citations = true
 approval = "inherit"

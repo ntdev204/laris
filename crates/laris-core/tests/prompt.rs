@@ -277,9 +277,9 @@ fn a_loop_notice_after_tool_results_stays_in_the_running_turn() {
     let mut convo = conversation(10, 150);
     let filler = "word ".repeat(150);
     convo.push(msg(Role::User, "the real question"));
-    convo.push(calls("r1", "WebSearch"));
+    convo.push(calls("r1", "web_search"));
     convo.push(result("r1", &format!("first results {filler}")));
-    convo.push(calls("r2", "WebFetch"));
+    convo.push(calls("r2", "web_fetch"));
     convo.push(result("r2", &format!("page text {filler}")));
     convo.push(msg(
         Role::User,
@@ -345,7 +345,7 @@ fn auto_compact_off_fails_instead_of_dropping_anything() {
 fn one_huge_turn_has_its_tool_results_shortened_and_stays_valid() {
     let convo = vec![
         msg(Role::User, "read it"),
-        calls("c1", "Read"),
+        calls("c1", "str_replace_based_edit_tool"),
         result("c1", &"x".repeat(40_000)),
         msg(Role::Assistant, "done"),
     ];
@@ -368,7 +368,7 @@ fn messages_cost_their_text_calls_and_overhead() {
     assert_eq!(estimate_tokens(""), 0);
     assert_eq!(estimate_tokens("abcde"), 2);
     assert_eq!(message_tokens(&msg(Role::User, "abcd")), 1 + 4);
-    assert!(message_tokens(&calls("c", "Read")) > 4);
+    assert!(message_tokens(&calls("c", "str_replace_based_edit_tool")) > 4);
 }
 
 /// A tiny deterministic generator, so the property test needs no dependency and fails the same way every time.

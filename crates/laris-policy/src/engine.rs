@@ -7,7 +7,7 @@
 //! 3. an `ask` rule asks, even in `bypass`;
 //! 4. an `allow` rule allows;
 //! 5. the mode: `bypass` allows, `auto` allows unless a rule of `permissions.autoAsk` fits (then it asks),
-//!    `acceptEdits` allows `Write` and `Edit`, `default` asks for a call that changes state; a call that only reads
+//!    `acceptEdits` allows the text editor's changes, `default` asks for a call that changes state; a call that only reads
 //!    is allowed.
 //!
 //! Rules come from the settings (`permissions.*`), from what the user saved for this folder
@@ -22,8 +22,8 @@ use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The tools `acceptEdits` lets through.
-const EDIT_TOOLS: [&str; 2] = ["write", "edit"];
+/// The tools `acceptEdits` lets through: the text editor (T298), on project files only, which it alone touches.
+const EDIT_TOOLS: [&str; 1] = [laris_tools::names::TEXT_EDITOR];
 
 /// What the engine decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

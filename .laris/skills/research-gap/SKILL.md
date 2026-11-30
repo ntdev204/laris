@@ -48,7 +48,7 @@ Then confirm:
    method, guarantees, validation type, scenario). See [references/gap-templates.md](references/gap-templates.md).
 3. **Candidate gaps:** read empty or weak cells; classify each gap as theoretical, methodological,
    experimental, or application. Discard "gaps" that are empty because nobody needs them.
-4. **Targeted verification:** for each candidate, run new specific searches (WebSearch; synonyms, adjacent
+4. **Targeted verification:** for each candidate, run new specific searches (web_search; synonyms, adjacent
    fields such as mobile robotics, aerospace, process control). Record queries.
 5. **Gap falsification:** actively look for work that already fills the gap: recent preprints, theses,
    other communities, different terminology. Report what you found and the remaining confidence

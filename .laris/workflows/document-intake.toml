@@ -1,8 +1,8 @@
 name = "document-intake"
-version = "2.0.0"
+version = "2.1.0"
 description = "Look at files the user wants added to their material and report what is fit to add and what is not."
 triggers = ["add documents", "index these files"]
-allowed_tools = ["Glob", "Read", "update_plan"]
+allowed_tools = ["glob", "str_replace_based_edit_tool", "update_plan"]
 max_steps = 6
 require_citations = false
 approval = "ask"

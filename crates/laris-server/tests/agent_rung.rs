@@ -33,7 +33,11 @@ fn script() -> Vec<Script> {
             json!({"action": "read", "id": "Research QA Playbook"}),
         ),
         // the client's tools
-        calls("l1", "Read", json!({"path": "paper.txt"})),
+        calls(
+            "l1",
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "paper.txt"}),
+        ),
         calls(
             "r1",
             "extract_discourse",
@@ -42,23 +46,23 @@ fn script() -> Vec<Script> {
         calls("r2", "normalize_quantities", quantities),
         calls(
             "w1",
-            "Write",
-            json!({"path": "report.md", "content": REPORT}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "report.md", "file_text": REPORT}),
         ),
         // a denied path, a command inside the sandbox, a command that tries to leave it
         calls(
             "w2",
-            "Write",
-            json!({"path": "secret/key.txt", "content": "HYENA-DENIED-TEXT"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "secret/key.txt", "file_text": "HYENA-DENIED-TEXT"}),
         ),
         calls(
             "s1",
-            "Bash",
+            "bash",
             json!({"command": format!("wc -c report.md && echo {SHELL_MARK}")}),
         ),
         calls(
             "s2",
-            "Bash",
+            "bash",
             json!({"command": "echo escaped > ../outside.txt; echo done"}),
         ),
         answer(SUMMARY),
@@ -77,12 +81,12 @@ async fn the_agent_rung_mixes_local_and_remote_tools_and_the_traces_hold_names_o
     assert_eq!(
         run.ran,
         [
-            "Read",
+            "str_replace_based_edit_tool",
             "extract_discourse",
             "normalize_quantities",
-            "Write",
-            "Bash",
-            "Bash"
+            "str_replace_based_edit_tool",
+            "bash",
+            "bash"
         ],
         "the denied write never ran: the gate stopped it"
     );
@@ -92,13 +96,13 @@ async fn the_agent_rung_mixes_local_and_remote_tools_and_the_traces_hold_names_o
     }
 
     // 2. local tools did their work on the project
-    let read = result_of(&run, "Read");
+    let read = result_of(&run, "str_replace_based_edit_tool");
     assert!(read[0].to_string().contains("BiLSTM"));
     assert_eq!(
         std::fs::read_to_string(project.root.join("report.md")).unwrap(),
         REPORT
     );
-    let bash = result_of(&run, "Bash");
+    let bash = result_of(&run, "bash");
     assert!(bash[0].to_string().contains(SHELL_MARK), "{}", bash[0]);
     assert!(bash[0].to_string().contains("report.md"));
 
@@ -126,13 +130,13 @@ async fn the_agent_rung_mixes_local_and_remote_tools_and_the_traces_hold_names_o
         [
             "extract_discourse",
             "normalize_quantities",
-            "Write",
-            "Bash",
-            "Bash"
+            "str_replace_based_edit_tool",
+            "bash",
+            "bash"
         ]
     );
-    let denied = result_of(&run, "Write");
-    assert_eq!(denied[1]["error"]["code"], "permission_denied");
+    let denied = result_of(&run, "str_replace_based_edit_tool");
+    assert_eq!(denied[2]["error"]["code"], "permission_denied");
     assert!(!project.root.join("secret/key.txt").exists());
     assert!(
         !project.base.join("outside.txt").exists(),
@@ -147,9 +151,9 @@ async fn the_agent_rung_mixes_local_and_remote_tools_and_the_traces_hold_names_o
         .map(|s| s.function.name.as_str())
         .collect();
     for name in [
-        "Read",
-        "Write",
-        "Bash",
+        "str_replace_based_edit_tool",
+        "str_replace_based_edit_tool",
+        "bash",
         "extract_discourse",
         "mine_literature",
     ] {
@@ -185,13 +189,13 @@ async fn the_agent_rung_mixes_local_and_remote_tools_and_the_traces_hold_names_o
     assert_eq!(
         names,
         [
-            vec!["Read"],
+            vec!["str_replace_based_edit_tool"],
             vec!["extract_discourse"],
             vec!["normalize_quantities"],
-            vec!["Write"],
-            vec!["Write"],
-            vec!["Bash"],
-            vec!["Bash"],
+            vec!["str_replace_based_edit_tool"],
+            vec!["str_replace_based_edit_tool"],
+            vec!["bash"],
+            vec!["bash"],
             vec![]
         ],
         "the model's calls to client tools, one request each"
@@ -243,8 +247,8 @@ async fn a_call_nobody_approved_never_leaves_the_machine() {
         ),
         calls(
             "w1",
-            "Write",
-            json!({"path": "report.md", "content": REPORT}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "report.md", "file_text": REPORT}),
         ),
         answer("I could not run anything: nothing was approved."),
     ])
@@ -256,7 +260,10 @@ async fn a_call_nobody_approved_never_leaves_the_machine() {
     };
     let run = ask(&server, &project, QUESTION, no).await;
     assert!(run.ran.is_empty(), "{:?}", run.ran);
-    assert_eq!(run.asked, ["extract_discourse", "Write"]);
+    assert_eq!(
+        run.asked,
+        ["extract_discourse", "str_replace_based_edit_tool"]
+    );
     assert!(server.tool_hits.lock().unwrap().is_empty());
     assert!(!project.root.join("report.md").exists());
     let refused = result_of(&run, "extract_discourse");

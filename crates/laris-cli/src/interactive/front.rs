@@ -242,7 +242,7 @@ impl<M: Model + 'static, R: ToolRunner> Front<M, R> {
         }
     }
 
-    /// `!command`: runs the shell command the way the Bash tool does, shows it as a tool block, and keeps its output
+    /// `!command`: runs the shell command the way the bash tool does, shows it as a tool block, and keeps its output
     /// for the next message so the model knows what the person saw.
     fn shell(&mut self, command: &str) {
         if command.is_empty() {
@@ -255,10 +255,15 @@ impl<M: Model + 'static, R: ToolRunner> Front<M, R> {
         arguments.insert("command".into(), Value::String(command.to_owned()));
         self.emit(Event::ToolCall {
             id: id.clone(),
-            name: "Bash".to_owned(),
+            name: laris_tools::names::BASH.to_owned(),
             arguments: arguments.clone(),
         });
-        let result = self.w.registry.0.borrow_mut().call("Bash", &arguments);
+        let result = self
+            .w
+            .registry
+            .0
+            .borrow_mut()
+            .call(laris_tools::names::BASH, &arguments);
         let mut shown = String::new();
         if let Some(error) = result.get("error") {
             shown = error.to_string();
@@ -271,7 +276,7 @@ impl<M: Model + 'static, R: ToolRunner> Front<M, R> {
         ));
         self.emit(Event::ToolResult {
             id,
-            name: "Bash".to_owned(),
+            name: laris_tools::names::BASH.to_owned(),
             result,
         });
         self.done();

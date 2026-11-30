@@ -1,8 +1,8 @@
 name = "research-brief"
-version = "2.0.0"
+version = "2.1.0"
 description = "Write a short brief on a topic from the user's material: what is known, what is disputed, what to read first."
 triggers = ["write a brief", "summarise what I have on"]
-allowed_tools = ["Grep", "Glob", "Read", "Write", "update_plan"]
+allowed_tools = ["grep", "glob", "str_replace_based_edit_tool", "update_plan"]
 max_steps = 10
 require_citations = true
 approval = "ask"

@@ -1,0 +1,14 @@
+# SearXNG for laris-server's web_search (T298): a metasearch API the deployment runs itself, so the server never
+# scrapes a search engine's pages. Only the server reaches it, on the `internal` network; it has no port outside.
+use_default_settings: true
+general:
+  instance_name: laris-search
+server:
+  # the secret comes from the environment (SEARXNG_SECRET), never from this file
+  limiter: false
+  image_proxy: false
+  public_instance: false
+search:
+  safe_search: 0
+  # web_search asks for JSON (`format=json`); HTML stays for a person who opens it by hand
+  formats: [html, json]

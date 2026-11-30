@@ -2,7 +2,7 @@
 //!
 //! [`Redactor`] knows the shapes of common credentials (private key blocks, cloud and forge tokens, JWTs, bearer
 //! headers, passwords in URLs, `secret = value` assignments) and the exact values of secrets this process holds.
-//! It is applied in three places: to what `Write`, `Edit` and `save_memory` persist ([`Redactor::for_tools`]), to
+//! It is applied in three places: to what the text editor and the memory tool persist ([`Redactor::for_tools`]), to
 //! every tool result before the loop logs it and the model reads it ([`crate::ShieldedRunner`]), and to the whole
 //! conversation just before a request leaves for the model service ([`RedactingModel`]).
 //!

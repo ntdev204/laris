@@ -1,9 +1,9 @@
-//! `Glob` and `Grep`.
+//! `glob` and `grep`: custom client tools that find files and lines without a shell, for the read-only workflows.
 
+use super::edit::{SKIPPED_DIRS, read_text};
 use crate::args::{object_schema, opt_bool, opt_string, opt_u64, string};
 use crate::context::Context;
 use crate::error::ToolError;
-use crate::files::read_text;
 use crate::glob::glob_to_regex;
 use crate::registry::LocalTool;
 use regex::RegexBuilder;
@@ -13,18 +13,9 @@ use std::sync::Arc;
 
 type Args = Map<String, Value>;
 
-/// Folders the searches do not enter.
-const SKIPPED_DIRS: [&str; 6] = [
-    ".git",
-    "node_modules",
-    "__pycache__",
-    ".venv",
-    ".mypy_cache",
-    ".ruff_cache",
-];
 /// Characters of a matching line shown.
 const LINE_CHARS: usize = 300;
-/// Compiled size a `Grep` expression may reach, in bytes.
+/// Compiled size a `grep` expression may reach, in bytes.
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
 
 fn path_property() -> Value {
@@ -84,7 +75,7 @@ fn files(ctx: &Context, base: &Path) -> Vec<PathBuf> {
 fn glob(ctx: &Arc<Context>) -> LocalTool {
     let ctx = Arc::clone(ctx);
     LocalTool::new(
-        "Glob",
+        crate::names::GLOB,
         "List files matching a glob pattern such as `src/**/*.py`.",
         object_schema(
             json!({"pattern": {"type": "string"}, "path": path_property()}),
@@ -129,7 +120,7 @@ fn glob(ctx: &Arc<Context>) -> LocalTool {
 fn grep(ctx: &Arc<Context>) -> LocalTool {
     let ctx = Arc::clone(ctx);
     LocalTool::new(
-        "Grep",
+        crate::names::GREP,
         "Search file contents with a regular expression; optional path, glob filter, ignore_case and max_results.",
         object_schema(
             json!({"pattern": {"type": "string"}, "path": path_property(), "glob": {"type": "string"},

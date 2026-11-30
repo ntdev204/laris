@@ -10,7 +10,7 @@ use crate::hooks::{HookRunner, clean};
 use crate::preview::preview;
 use crate::shield::Shield;
 use laris_core::{Refusal, ToolGate, ToolRunner};
-use laris_tools::Registry;
+use laris_tools::{Registry, ToolInfo};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -59,14 +59,15 @@ impl Approver for NoApprover {
     }
 }
 
-/// Which tools change state, read from the registry. A tool that is not listed is taken to change state.
-pub fn writes_of(registry: &Registry) -> BTreeMap<String, bool> {
+/// Which tools change state, read from the registry: what is known of each tool, so a call is judged by its own
+/// arguments (a `view` of the text editor reads, a `create` writes). A tool that is not listed changes state.
+pub fn writes_of(registry: &Registry) -> BTreeMap<String, ToolInfo> {
     registry
         .schemas()
         .iter()
         .filter_map(|schema| {
             let name = &schema.function.name;
-            registry.info(name).map(|info| (name.clone(), info.writes))
+            registry.info(name).map(|info| (name.clone(), info.clone()))
         })
         .collect()
 }
@@ -74,7 +75,7 @@ pub fn writes_of(registry: &Registry) -> BTreeMap<String, bool> {
 /// The policy a call passes before it runs.
 pub struct PolicyGate {
     engine: Arc<Engine>,
-    writes: BTreeMap<String, bool>,
+    writes: BTreeMap<String, ToolInfo>,
     hooks: Option<Arc<HookRunner>>,
     shield: Option<Arc<Shield>>,
     approver: Box<dyn Approver>,
@@ -84,7 +85,7 @@ impl PolicyGate {
     /// A gate over `engine`. `writes` says which tools change state.
     pub fn new(
         engine: Arc<Engine>,
-        writes: BTreeMap<String, bool>,
+        writes: BTreeMap<String, ToolInfo>,
         approver: impl Approver + 'static,
     ) -> Self {
         Self {
@@ -121,7 +122,10 @@ fn refusal(code: &str, message: impl Into<String>) -> Refusal {
 
 impl ToolGate for PolicyGate {
     fn check(&self, name: &str, arguments: &Args) -> Option<Refusal> {
-        let writes = self.writes.get(name).copied().unwrap_or(true);
+        let writes = self
+            .writes
+            .get(name)
+            .is_none_or(|info| info.writes_for(arguments));
         let decision = self.engine.decide(name, arguments, writes);
         if decision.verdict == Verdict::Deny {
             return Some(refusal(

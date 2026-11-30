@@ -3,7 +3,7 @@
 # does not start when a file differs from it. Changes need the owner's approval, a new `version` and
 # `laris-server policy lock`.
 
-version = "2.3.0"
+version = "2.4.0"
 
 [prompt]
 # A section may use only these `{{variable}}` placeholders; any other is an error.

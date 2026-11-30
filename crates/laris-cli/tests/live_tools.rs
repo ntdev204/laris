@@ -1,11 +1,11 @@
-//! Every local tool, run for real: files, search, commands, memory, the vault and the web over the real network
-//! (T271). It needs the internet, so it is ignored by default:
+//! Every client tool and the server's web tools, run for real: files, search, commands, memory, and the web over the
+//! real network through the polite transport (T271, T298). It needs the internet, so it is ignored by default:
 //! `cargo test -p laris-cli --test live_tools -- --ignored --nocapture`.
 #![allow(missing_docs)]
 
 use laris_cli::headless::web::WebBridge;
 use laris_config::Settings;
-use laris_tools::{Context, Registry};
+use laris_tools::{Context, Polite, PoliteSettings, Registry, WebTransport};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ fn temp(name: &str) -> PathBuf {
     dir.canonicalize().expect("canonical")
 }
 
-fn registry(base: &std::path::Path) -> Registry {
+fn registries(base: &std::path::Path) -> (Registry, Registry) {
     let project = base.join("project");
     std::fs::create_dir_all(&project).expect("project");
     let settings = Settings::default();
@@ -32,16 +32,29 @@ fn registry(base: &std::path::Path) -> Registry {
         timeout: std::time::Duration::from_secs(web.timeout_seconds),
         max_bytes: usize::try_from(web.max_bytes).unwrap_or(usize::MAX),
         max_redirects: web.max_redirects,
-        user_agent: web.user_agent.clone(),
+        user_agent: web.agent(),
+        trusted_hosts: Vec::new(),
     })
     .expect("web client");
     let ctx = Context::new(&project, &settings)
         .expect("context")
         .with_checkpoints(base.join("checkpoints"))
         .with_memory_dir(base.join("memory"))
-        .with_skill_dirs(vec![base.join("skills")])
-        .with_web(Arc::new(WebBridge { client, runtime }));
-    Registry::with_local_tools(ctx)
+        .with_skill_dirs(vec![base.join("skills")]);
+    let polite: Arc<dyn WebTransport> = Arc::new(Polite::new(
+        Arc::new(WebBridge { client, runtime }),
+        PoliteSettings {
+            respect_robots: web.respect_robots,
+            robots_agent: web.robots_agent.clone(),
+            host_interval: std::time::Duration::from_millis(web.host_interval_ms),
+            cache_ttl: std::time::Duration::from_secs(web.cache_seconds),
+            cache_entries: web.cache_entries as usize,
+        },
+    ));
+    let server = Context::new(&project, &settings)
+        .expect("context")
+        .with_web(polite);
+    (Registry::client(ctx), Registry::server_web(server))
 }
 
 fn args(value: Value) -> Map<String, Value> {
@@ -58,51 +71,60 @@ fn every_tool_works() {
         "---\nname: greet\ndescription: Say hello\n---\nSay hello politely.\n",
     )
     .expect("skill");
-    let mut tools = registry(&base);
-    let names: Vec<String> = tools
+    let (mut client, mut server) = registries(&base);
+    let client_names: Vec<String> = client
         .schemas()
         .iter()
         .map(|s| s.function.name.clone())
         .collect();
+    let server_names: Vec<String> = server
+        .schemas()
+        .iter()
+        .map(|s| s.function.name.clone())
+        .collect();
+    let names: Vec<String> = client_names.iter().chain(&server_names).cloned().collect();
     println!("tools: {names:?}");
     let calls: Vec<(&str, Value)> = vec![
-        ("Now", json!({})),
+        ("now", json!({})),
         (
-            "Write",
-            json!({"path": "notes/a.md", "content": "alpha beta\ngamma\n"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "notes/a.md", "file_text": "alpha beta\ngamma\n"}),
         ),
-        ("Read", json!({"path": "notes/a.md"})),
         (
-            "Edit",
-            json!({"path": "notes/a.md", "old_string": "gamma", "new_string": "delta"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "notes/a.md"}),
         ),
-        ("Glob", json!({"pattern": "**/*.md"})),
-        ("Grep", json!({"pattern": "delta"})),
-        ("Bash", json!({"command": "echo hello"})),
         (
-            "save_memory",
-            json!({"name": "answers", "content": "The owner prefers short answers."}),
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": "notes/a.md", "old_str": "gamma", "new_str": "delta"}),
+        ),
+        ("glob", json!({"pattern": "**/*.md"})),
+        ("grep", json!({"pattern": "delta"})),
+        ("bash", json!({"command": "echo hello"})),
+        (
+            "memory",
+            json!({"command": "create", "path": "/memories/answers.md", "file_text": "The owner prefers short answers.\n"}),
         ),
         ("use_skill", json!({"name": "greet"})),
         (
-            "WebSearch",
+            "web_search",
             json!({"query": "nonlinear model predictive control embedded"}),
         ),
-        ("WebSearch", json!({"query": "điều khiển dự báo mô hình"})),
+        ("web_search", json!({"query": "điều khiển dự báo mô hình"})),
         (
-            "PaperSearch",
+            "paper_search",
             json!({"query": "nonlinear model predictive control microcontroller"}),
         ),
         (
-            "WebFetch",
+            "web_fetch",
             json!({"url": "https://arxiv.org/abs/2507.21259"}),
         ),
         (
-            "WebFetch",
+            "web_fetch",
             json!({"url": "https://doi.org/10.3390/electronics14142775"}),
         ),
         (
-            "WebFetch",
+            "web_fetch",
             json!({"url": "https://en.wikipedia.org/wiki/Model_predictive_control"}),
         ),
     ];
@@ -112,6 +134,11 @@ fn every_tool_works() {
             failed.push(format!("{name}: not offered"));
             continue;
         }
+        let tools = if client_names.iter().any(|n| n == name) {
+            &mut client
+        } else {
+            &mut server
+        };
         let result = tools.call(name, &args(arguments.clone()));
         let shown: String = result.to_string().chars().take(300).collect();
         println!("{name}({arguments}) -> {shown}");

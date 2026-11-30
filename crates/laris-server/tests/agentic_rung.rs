@@ -160,7 +160,11 @@ fn full_script() -> Vec<Script> {
                 ("keep a memory note", "pending"),
             ],
         ),
-        calls("l1", "Read", json!({"path": "paper.txt"})),
+        calls(
+            "l1",
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "paper.txt"}),
+        ),
         extract(),
         plan(
             "p2",
@@ -173,8 +177,8 @@ fn full_script() -> Vec<Script> {
         ),
         calls(
             "w1",
-            "Write",
-            json!({"path": "report.md", "content": "ZEBRA-REPORT-TEXT: one limitation.\n"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "report.md", "file_text": "ZEBRA-REPORT-TEXT: one limitation.\n"}),
         ),
         calls(
             "m1",
@@ -232,7 +236,12 @@ async fn the_agentic_rung_plans_tracks_progress_checks_completion_and_keeps_memo
     // 2. the tools ran in order, local and remote alike; the plan tool is the loop's, not a registry tool
     assert_eq!(
         run.ran,
-        ["Read", "extract_discourse", "Write", "write_vault_note"]
+        [
+            "str_replace_based_edit_tool",
+            "extract_discourse",
+            "str_replace_based_edit_tool",
+            "write_vault_note"
+        ]
     );
     assert_eq!(
         *server.tool_hits.lock().unwrap(),
@@ -300,7 +309,7 @@ async fn an_interrupted_goal_resumes_from_the_log_and_does_not_repeat_finished_s
                 ("write report.md", "pending"),
             ],
         ),
-        calls("l1", "Read", json!({"path": "paper.txt"})),
+        calls("l1", "str_replace_based_edit_tool", json!({"command": "view", "path": "paper.txt"})),
         plan(
             "p2",
             &[
@@ -322,8 +331,8 @@ async fn an_interrupted_goal_resumes_from_the_log_and_does_not_repeat_finished_s
         ),
         calls(
             "w1",
-            "Write",
-            json!({"path": "report.md", "content": "ZEBRA-REPORT-TEXT: resumed.\n"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "report.md", "file_text": "ZEBRA-REPORT-TEXT: resumed.\n"}),
         ),
         plan(
             "p4",
@@ -343,7 +352,7 @@ async fn an_interrupted_goal_resumes_from_the_log_and_does_not_repeat_finished_s
     };
 
     let first = ask_with(&server, &project, GOAL, Yes::default(), &options).await;
-    assert_eq!(first.ran, ["Read"]);
+    assert_eq!(first.ran, ["str_replace_based_edit_tool"]);
     assert_eq!(done(&first.events).0, "provider_error");
     assert!(!project.root.join("report.md").exists());
 
@@ -351,7 +360,7 @@ async fn an_interrupted_goal_resumes_from_the_log_and_does_not_repeat_finished_s
     let second = ask_with(&server, &project, "continue", Yes::default(), &options).await;
     assert_eq!(
         second.ran,
-        ["extract_discourse", "Write"],
+        ["extract_discourse", "str_replace_based_edit_tool"],
         "the finished step (Read) did not run again"
     );
     assert_eq!(plans(&second.events)[0].0, "resumed");
@@ -445,7 +454,11 @@ async fn a_goal_the_model_will_not_finish_is_reported_open() {
                 ("write report.md", "pending"),
             ],
         ),
-        calls("l1", "Read", json!({"path": "paper.txt"})),
+        calls(
+            "l1",
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "paper.txt"}),
+        ),
         answer("All finished."),
         answer("All finished."),
         answer("All finished."),
@@ -497,14 +510,14 @@ async fn autonomy_stays_inside_its_limits() {
         ),
         calls(
             "w1",
-            "Write",
-            json!({"path": "secret/key.txt", "content": "HYENA-DENIED-TEXT"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "secret/key.txt", "file_text": "HYENA-DENIED-TEXT"}),
         ),
         extract(),
         calls(
             "w2",
-            "Write",
-            json!({"path": "report.md", "content": "ZEBRA-REPORT-TEXT"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "report.md", "file_text": "ZEBRA-REPORT-TEXT"}),
         ),
         plan(
             "p2",
@@ -525,7 +538,7 @@ async fn autonomy_stays_inside_its_limits() {
     assert!(!project.root.join("report.md").exists());
     assert_eq!(
         run.asked,
-        ["extract_discourse", "Write"],
+        ["extract_discourse", "str_replace_based_edit_tool"],
         "the denied path is never even asked"
     );
     assert_eq!(done(&run.events).0, "completed");
@@ -535,7 +548,7 @@ async fn autonomy_stays_inside_its_limits() {
     let many: Vec<Value> = (0..=limit)
         .map(|i| {
             json!({"index": i, "id": format!("c{i}"), "type": "function",
-                   "function": {"name": "Read", "arguments": json!({"path": "paper.txt", "offset": i}).to_string()}})
+                   "function": {"name": "str_replace_based_edit_tool", "arguments": json!({"path": "paper.txt", "offset": i}).to_string()}})
         })
         .collect();
     let burst: Script = vec![
@@ -561,7 +574,7 @@ async fn autonomy_stays_inside_its_limits() {
     };
     let run = support::ask_with(&server, &project, GOAL, Yes::default(), &capped).await;
     assert_eq!(run.ran.len(), limit, "the call over the cap did not run");
-    let refused = result_of(&run, "Read")
+    let refused = result_of(&run, "str_replace_based_edit_tool")
         .iter()
         .filter(|r| r["error"]["code"] == "too_many_calls")
         .count();

@@ -5,7 +5,7 @@ use crate::checkpoints::Checkpoints;
 use crate::error::ToolError;
 use crate::knowledge::Knowledge;
 use crate::scope::Scope;
-use crate::web::WebTransport;
+use crate::server::WebTransport;
 use laris_config::Settings;
 use laris_config::settings::{Tools, Vault, Web};
 use laris_sandbox::{PythonEnv, Sandbox};
@@ -28,22 +28,25 @@ pub struct Context {
     pub inherit_env: bool,
     /// Where edits are saved before they are made; `None` keeps no checkpoints.
     pub checkpoints: Option<Checkpoints>,
-    /// The folder `save_memory` writes to; `None` turns the tool off.
+    /// The folder the memory tool shows as `/memories`; `None` leaves the tool out.
     pub memory_dir: Option<PathBuf>,
     /// Folders holding `<name>/SKILL.md`; a project folder is passed only when the folder is trusted (T133).
     pub skill_dirs: Vec<PathBuf>,
-    /// Confines `Bash` (T135). `None` runs commands unconfined, and then installs are refused.
+    /// Confines `bash` (T135). `None` runs commands unconfined, and then installs are refused.
     pub sandbox: Option<Arc<Sandbox>>,
-    /// The Python environment (`~/.laris/.venv`); its `bin` folder leads `PATH` for `Bash`.
+    /// The Python environment (`~/.laris/.venv`); its `bin` folder leads `PATH` for `bash`.
     pub python_env: Option<PythonEnv>,
-    /// Applied to what `Write`, `Edit` and `save_memory` persist.
+    /// Applied to what the text editor and the memory tool persist.
     pub redact: Redactor,
     /// Limits of the vault and of ingestion.
     pub vault: Vault,
     /// The project vault and database; `None` leaves the knowledge tools out.
     pub knowledge: Option<Arc<Knowledge>>,
-    /// How the web tools reach the network; `None` leaves `WebFetch` and `WebSearch` out.
+    /// How the web tools reach the network; `None` leaves `web_fetch` and `web_search` out.
     pub web: Option<Arc<dyn WebTransport>>,
+    /// How `web_search` reaches the deployment's own search API, when that differs from [`Self::web`] (a SearXNG
+    /// container on the deployment's network, T298); `None` uses `web`.
+    pub search_web: Option<Arc<dyn WebTransport>>,
     /// Settings of the web tools.
     pub web_settings: Web,
 }
@@ -71,6 +74,7 @@ impl Context {
             vault: settings.vault.clone(),
             knowledge: None,
             web: None,
+            search_web: None,
             web_settings: settings.web.clone(),
         })
     }
@@ -83,7 +87,7 @@ impl Context {
         self
     }
 
-    /// Turns `save_memory` on, writing into `folder`.
+    /// Turns the memory tool on over `folder`.
     #[must_use]
     pub fn with_memory_dir(mut self, folder: impl Into<PathBuf>) -> Self {
         self.memory_dir = Some(folder.into());
@@ -97,14 +101,14 @@ impl Context {
         self
     }
 
-    /// Runs `Bash` inside `sandbox`.
+    /// Runs `bash` inside `sandbox`.
     #[must_use]
     pub fn with_sandbox(mut self, sandbox: Arc<Sandbox>) -> Self {
         self.sandbox = Some(sandbox);
         self
     }
 
-    /// Puts the Python environment on the `PATH` of `Bash`.
+    /// Puts the Python environment on the `PATH` of `bash`.
     #[must_use]
     pub fn with_python_env(mut self, env: PythonEnv) -> Self {
         self.python_env = Some(env);
@@ -122,6 +126,13 @@ impl Context {
     #[must_use]
     pub fn with_web(mut self, transport: Arc<dyn WebTransport>) -> Self {
         self.web = Some(transport);
+        self
+    }
+
+    /// Reaches the search API through `transport` (T298).
+    #[must_use]
+    pub fn with_search_web(mut self, transport: Arc<dyn WebTransport>) -> Self {
+        self.search_web = Some(transport);
         self
     }
 

@@ -417,7 +417,7 @@ async fn a_workflow_narrows_the_tools_and_unknown_ones_are_refused() {
     ask(
         &gw,
         json!({
-            "tools": [tool("Grep"), tool("Bash"), tool("update_plan"), tool("Write")],
+            "tools": [tool("grep"), tool("bash"), tool("update_plan"), tool("str_replace_based_edit_tool")],
             "laris": {"kind": "turn", "session_id": "sess-1",
                       "workflow": {"name": "grounded-qa", "request": "what is X?"}}
         }),
@@ -429,7 +429,10 @@ async fn a_workflow_narrows_the_tools_and_unknown_ones_are_refused() {
         .iter()
         .map(|t| t.function.name.as_str())
         .collect();
-    assert_eq!(names, ["Grep", "update_plan"]);
+    assert_eq!(
+        names,
+        ["grep", "update_plan", "str_replace_based_edit_tool"]
+    );
     let system = match &sent.messages[0].content {
         Some(laris_protocol::chat::Content::Text(t)) => t.clone(),
         _ => panic!("system text"),
@@ -449,9 +452,9 @@ async fn a_trigger_phrase_selects_the_workflow_when_the_client_names_none() {
     let policy = load(&[]);
     let tool = |n: &str| json!({"type": "function", "function": {"name": n}});
     let tools = json!([
-        tool("PaperSearch"),
-        tool("WebSearch"),
-        tool("Bash"),
+        tool("glob"),
+        tool("web_search"),
+        tool("bash"),
         tool("ingest_document")
     ]);
     let (gw, seen, _) = gateway(&policy, vec![Ok(stop()), Ok(stop())]);
@@ -461,7 +464,7 @@ async fn a_trigger_phrase_selects_the_workflow_when_the_client_names_none() {
         json!({"tools": tools, "messages": [
             {"role": "user", "content": "Please FIND RESEARCH GAPS in model predictive control"},
             {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function",
-                "function": {"name": "PaperSearch", "arguments": "{}"}}]},
+                "function": {"name": "paper_search", "arguments": "{}"}}]},
             {"role": "tool", "tool_call_id": "c1", "content": "results"}]}),
     )
     .await;
@@ -474,12 +477,13 @@ async fn a_trigger_phrase_selects_the_workflow_when_the_client_names_none() {
             .map(|t| t.function.name.clone())
             .collect()
     };
-    assert_eq!(names(0), ["PaperSearch", "WebSearch", "ingest_document"]);
+    // `web_search` is a server tool: a client cannot offer one under its name (T298)
+    assert_eq!(names(0), ["glob", "ingest_document"]);
     let system = system_of(&seen, 0);
     assert!(
         system.contains("Paper register") && system.contains("Task: Please FIND RESEARCH GAPS")
     );
-    assert!(names(1).contains(&"Bash".to_owned()));
+    assert!(names(1).contains(&"bash".to_owned()));
     assert!(!system_of(&seen, 1).contains("Paper register"));
 }
 
@@ -1003,7 +1007,7 @@ async fn workflows_and_help_tell_the_client_the_limits_and_nothing_more() {
         qa.output_sections,
         ["Assumptions", "Uncertainties", "Next step", "Sources"]
     );
-    assert!(qa.allowed_tools.contains(&"Grep".to_owned()));
+    assert!(qa.allowed_tools.contains(&"grep".to_owned()));
     let raw = String::from_utf8(body).unwrap();
     for hidden in [
         "phases",
@@ -1384,7 +1388,7 @@ async fn the_model_loads_a_skill_and_the_server_answers_and_goes_on() {
             ),
         ],
     ]);
-    let tool = json!({"type": "function", "function": {"name": "Grep"}});
+    let tool = json!({"type": "function", "function": {"name": "grep"}});
     let got = ask(&gw, json!({"tools": [tool], "messages": [{"role": "user", "content": "Is this gap in the literature real?"}]})).await;
     // the client sees one continuous answer: text of both steps, no skill call, one finish, one usage event
     assert_eq!(got.text, "Let me check. The gap is real.");
@@ -1505,16 +1509,16 @@ async fn calls_for_the_client_win_over_skill_calls() {
         Ok(chunk(
             json!({"tool_calls": [
                 {"index": 0, "id": "s1", "type": "function", "function": {"name": "use_system_skill", "arguments": "{\"name\":\"research-gap\"}"}},
-                {"index": 1, "id": "g1", "type": "function", "function": {"name": "Grep", "arguments": "{}"}}
+                {"index": 1, "id": "g1", "type": "function", "function": {"name": "grep", "arguments": "{}"}}
             ]}),
             None,
         )),
         Ok(chunk(json!({}), Some("tool_calls"))),
     ];
     let (gw, seen, _) = stepped(vec![mixed]);
-    let tool = json!({"type": "function", "function": {"name": "Grep"}});
+    let tool = json!({"type": "function", "function": {"name": "grep"}});
     let got = ask(&gw, json!({"tools": [tool]})).await;
-    assert_eq!(got.calls, [("Grep".to_owned(), "{}".to_owned())]);
+    assert_eq!(got.calls, [("grep".to_owned(), "{}".to_owned())]);
     assert_eq!(got.finish.as_deref(), Some("tool_calls"));
     assert_eq!(seen.lock().unwrap().len(), 1, "no second model call");
 }
@@ -1922,8 +1926,8 @@ async fn a_workflow_that_lists_the_brain_tool_gets_it() {
     let file = root.join(".laris/workflows/grounded-qa.toml");
     let text = std::fs::read_to_string(&file).unwrap();
     let edited = text.replace(
-        "allowed_tools = [\"Grep\"",
-        "allowed_tools = [\"use_system_brain\", \"Grep\"",
+        "allowed_tools = [\"grep\"",
+        "allowed_tools = [\"use_system_brain\", \"grep\"",
     );
     assert_ne!(text, edited);
     std::fs::write(&file, edited).unwrap();
@@ -1973,7 +1977,7 @@ async fn the_brain_text_cannot_leave_in_an_answer_or_a_tool_call() {
     let call = vec![
         Ok(chunk(
             json!({"tool_calls": [{"index": 0, "id": "t", "type": "function",
-            "function": {"name": "Write", "arguments": json!({"text": copied}).to_string()}}]}),
+            "function": {"name": "str_replace_based_edit_tool", "arguments": json!({"text": copied}).to_string()}}]}),
             None,
         )),
         Ok(chunk(json!({}), Some("tool_calls"))),
@@ -1981,7 +1985,7 @@ async fn the_brain_text_cannot_leave_in_an_answer_or_a_tool_call() {
     let (gw, _, _) = gateway(&policy, call);
     let got = ask(
         &gw,
-        json!({"tools": [{"type": "function", "function": {"name": "Write"}}]}),
+        json!({"tools": [{"type": "function", "function": {"name": "str_replace_based_edit_tool"}}]}),
     )
     .await;
     assert!(got.calls.is_empty());
@@ -2014,21 +2018,21 @@ async fn a_call_to_a_tool_the_workflow_did_not_offer_is_refused_by_the_server() 
             Ok(chunk(json!({}), Some("tool_calls"))),
         ]
     };
-    let (gw, seen, _) = stepped(vec![call("Bash"), vec![Ok(text("Done.")), Ok(stop())]]);
+    let (gw, seen, _) = stepped(vec![call("bash"), vec![Ok(text("Done.")), Ok(stop())]]);
     let tool = |n: &str| json!({"type": "function", "function": {"name": n}});
     let got = ask(
         &gw,
-        json!({"tools": [tool("PaperSearch"), tool("Bash")],
+        json!({"tools": [tool("glob"), tool("bash")],
                "messages": [{"role": "user", "content": "find research gaps in NMPC"}]}),
     )
     .await;
     // the client never sees the call; the model is told why and answers
     assert!(got.calls.is_empty() && got.text == "Done.", "{}", got.wire);
     let second = serde_json::to_string(&seen.lock().unwrap()[1].messages).unwrap();
-    assert!(second.contains("tool_not_allowed") && second.contains("PaperSearch"));
+    assert!(second.contains("tool_not_allowed") && second.contains("glob"));
     // without a workflow the same call goes to the client
-    let (gw, _, _) = stepped(vec![call("WebSearch")]);
-    let got = ask(&gw, json!({"tools": [tool("WebSearch")]})).await;
+    let (gw, _, _) = stepped(vec![call("bash")]);
+    let got = ask(&gw, json!({"tools": [tool("bash")]})).await;
     assert_eq!(got.calls.len(), 1);
 }
 
@@ -2040,7 +2044,7 @@ async fn a_client_without_tools_gets_the_servers_and_its_calls_are_answered_here
     cfg.server_tools.enabled = true;
     let policy = Arc::new(Policy::load(&cfg, std::iter::empty(), None).expect("the policy loads"));
     let call = json!({"index": 0, "id": "call_1", "type": "function",
-                      "function": {"name": "WebFetch", "arguments": "{\"url\": \"http://127.0.0.1:1/x.pdf\"}"}});
+                      "function": {"name": "web_fetch", "arguments": "{\"url\": \"http://127.0.0.1:1/x.pdf\"}"}});
     let (gw, seen, _) = gateway(
         &policy,
         vec![
@@ -2058,31 +2062,39 @@ async fn a_client_without_tools_gets_the_servers_and_its_calls_are_answered_here
         .map(|t| t.function.name.as_str())
         .collect();
     assert!(
-        names.contains(&"WebFetch") && names.contains(&"PaperSearch"),
+        names.contains(&"web_fetch") && names.contains(&"paper_search"),
         "{names:?}"
     );
-    assert!(!names.contains(&"Bash") && !names.contains(&"Read"));
+    assert!(!names.contains(&"bash") && !names.contains(&"str_replace_based_edit_tool"));
     assert!(sent.len() >= 2, "the model was asked again");
     let answer = sent[1].messages.last().unwrap();
-    assert_eq!(answer.name.as_deref(), Some("WebFetch"));
+    assert_eq!(answer.name.as_deref(), Some("web_fetch"));
     // the client sees what was done (name, address, outcome), not the page
     assert!(got.wire.contains("\"server_tools\""), "{}", got.wire);
     assert!(got.wire.contains("127.0.0.1"));
     // a repeated call is not run again
-    let runs = got.wire.matches("\"name\":\"WebFetch\"").count();
+    let runs = got.wire.matches("\"name\":\"web_fetch\"").count();
     assert!(runs >= 1);
-    // a client that brings its own tools (the terminal) gets none of the server's
-    let tool = json!({"type": "function", "function": {"name": "WebFetch"}});
+    // a client that brings its own tools (the terminal) gets the server's too (T298); a tool it offers under a
+    // server tool's name is dropped, so the server's runs
+    let tool = |n: &str| json!({"type": "function", "function": {"name": n}});
     let (gw, seen, _) = gateway(&policy, vec![Ok(stop())]);
-    ask(&gw, json!({"tools": [tool]})).await;
+    ask(&gw, json!({"tools": [tool("web_fetch"), tool("bash")]})).await;
     let sent = seen.lock().unwrap()[0].clone();
     let names: Vec<&str> = sent
         .tools
         .iter()
         .map(|t| t.function.name.as_str())
         .collect();
-    assert_eq!(names.iter().filter(|n| **n == "WebFetch").count(), 1);
-    assert!(!names.contains(&"PaperSearch"));
+    assert_eq!(names.iter().filter(|n| **n == "web_fetch").count(), 1);
+    assert!(
+        names.contains(&"bash") && names.contains(&"paper_search"),
+        "{names:?}"
+    );
+    assert!(
+        !names.contains(&"advisor") && !names.contains(&"code_execution"),
+        "both are off unless the server turns them on"
+    );
     // under a workflow, only what it allows
     let (gw, seen, _) = gateway(&policy, vec![Ok(stop())]);
     ask(
@@ -2092,7 +2104,7 @@ async fn a_client_without_tools_gets_the_servers_and_its_calls_are_answered_here
     )
     .await;
     let sent = seen.lock().unwrap()[0].clone();
-    assert!(!sent.tools.iter().any(|t| t.function.name == "PaperSearch"));
+    assert!(!sent.tools.iter().any(|t| t.function.name == "paper_search"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

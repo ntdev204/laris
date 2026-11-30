@@ -1,23 +1,30 @@
-//! Server tools (T273): the tools the server runs itself for a client that has none, as Claude's `web_search` and
-//! `web_fetch` are run by the platform. The web client has no folder and no network of its own, so a research
-//! question asked there is answered by searching the works index and the web and reading the papers here.
+//! Server tools (T273, T298): the tools the server runs itself inside the answer's tool loop, for every client, as
+//! Claude's server tools are run by the platform. After Claude's: `web_search`, `web_fetch`, `code_execution` and
+//! `advisor`; the custom `paper_search` beside them.
 //!
-//! The tools are the terminal client's own web tools (`laris_tools`, `WebSearch`, `WebFetch`, `PaperSearch`), over a
-//! registry that holds nothing else: no file, shell or memory tool can be reached. Every address goes through the
-//! public-only [`WebClient`]: an address that points to this machine or its network is refused, redirects included.
+//! * The web tools are `laris_tools`' server web tools over a registry that holds nothing else: no file, shell or
+//!   memory tool can be reached. Every address goes through the public-only [`WebClient`] (an address that points to
+//!   this machine or its network is refused, redirects included) and the [`Polite`] transport: an honest
+//!   `User-Agent`, each site's `robots.txt`, one request at a time per site, a cache.
+//! * `code_execution` runs Python or a shell script in a folder of its own for the answer, inside the OS sandbox
+//!   with no network. Without a sandbox on the server it is not offered: code never runs unconfined here.
+//! * `advisor` is run by the gateway (it needs the conversation and the model): see [`ADVISOR_SCHEMA`].
+//!
 //! A call runs on a blocking thread; its result goes back to the model, cut to a budget, and a short record of it
 //! (tool, query or address, outcome, sources) goes to the client so it can show what was done.
 
 use laris_model_client::{WebClient, WebOptions};
 use laris_protocol::chat::ToolSchema;
-use laris_tools::{Context, Page, Registry, ToolError, WebTransport};
+use laris_sandbox::{Policy as SandboxPolicy, Sandbox};
+use laris_tools::names::{ADVISOR, CODE_EXECUTION, PAPER_SEARCH, WEB_FETCH};
+use laris_tools::{Context, Page, Polite, PoliteSettings, Registry, ToolError, WebTransport};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The tools the server may run for a client.
-pub const SERVER_TOOLS: [&str; 3] = ["WebSearch", "WebFetch", "PaperSearch"];
+/// The tools the server may run for a client (T298).
+pub const SERVER_TOOLS: [&str; 5] = laris_tools::names::SERVER_TOOLS;
 
 /// The research-gap analysis over the papers read in one answer (laris-gap, rules G1–G4).
 pub const GAP_TOOL: &str = "analyze_research_gaps";
@@ -41,6 +48,10 @@ pub struct ServerToolSettings {
     pub same_title: f64,
     /// Addresses, limits and agent of the web tools.
     pub web: laris_config::settings::Web,
+    /// The code execution tool.
+    pub code: CodeSettings,
+    /// The advisor tool.
+    pub advisor: AdvisorSettings,
 }
 
 impl Default for ServerToolSettings {
@@ -52,9 +63,106 @@ impl Default for ServerToolSettings {
             gap_papers: 4,
             same_title: 0.9,
             web: laris_config::settings::Web::default(),
+            code: CodeSettings::default(),
+            advisor: AdvisorSettings::default(),
         }
     }
 }
+
+/// `code_execution`, from `LARIS_SERVER__CODE_EXECUTION*` variables.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeSettings {
+    /// Offer it (off by default).
+    pub enabled: bool,
+    /// Seconds one run may take.
+    pub timeout_seconds: f64,
+    /// Characters of output kept.
+    pub output_chars: u32,
+    /// The Python program.
+    pub python: String,
+    /// The sandbox helper (`laris-sandbox-helper`); `None` looks for it beside the server and in
+    /// `LARIS_SANDBOX_HELPER`.
+    pub sandbox_helper: Option<PathBuf>,
+}
+
+impl Default for CodeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            timeout_seconds: 30.0,
+            output_chars: 20_000,
+            python: "python3".to_owned(),
+            sandbox_helper: None,
+        }
+    }
+}
+
+/// `advisor`, from `LARIS_SERVER__ADVISOR*` variables.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvisorSettings {
+    /// Offer it (off by default; it also needs `.laris/prompts/advisor.md`).
+    pub enabled: bool,
+    /// Most calls in one answer; further calls are told so and the answer goes on without advice.
+    pub max_calls: usize,
+    /// Most tokens of one piece of advice.
+    pub max_tokens: usize,
+    /// Most characters of the conversation the advisor reads (its end is kept).
+    pub transcript_chars: usize,
+    /// Ask the model for its reasoning mode (`chat_template_kwargs.enable_thinking`).
+    pub thinking: bool,
+}
+
+impl Default for AdvisorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_calls: 3,
+            max_tokens: 2_048,
+            transcript_chars: 24_000,
+            thinking: true,
+        }
+    }
+}
+
+/// The schema of `code_execution`.
+fn code_schema() -> ToolSchema {
+    serde_json::from_value(json!({
+        "type": "function",
+        "function": {
+            "name": CODE_EXECUTION,
+            "description": "Run Python or a shell script on the server, in a folder kept for this answer, without \
+                network access. Use it to calculate, check a result or analyse data given in the conversation. \
+                Returns the output (standard error joined) and the exit code. Files written stay for the next \
+                call of the same answer.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "language": {"type": "string", "enum": ["python", "bash"]},
+                    "code": {"type": "string", "description": "The program"}
+                },
+                "required": ["language", "code"],
+                "additionalProperties": false
+            }
+        }
+    }))
+    .expect("the schema is valid")
+}
+
+/// The schema of `advisor`: no input; the server gives the advisor the whole conversation (as Claude's).
+pub static ADVISOR_SCHEMA: std::sync::LazyLock<ToolSchema> = std::sync::LazyLock::new(|| {
+    serde_json::from_value(json!({
+        "type": "function",
+        "function": {
+            "name": ADVISOR,
+            "description": "Ask an advisor for a plan or a course correction. It reads the whole conversation, \
+                your tool calls and their results included, thinks it through and answers with advice; then go \
+                on with the task. Call it before a long task, when you are stuck, or before you give a final \
+                answer you are unsure of. It takes no input.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
+        }
+    }))
+    .expect("the schema is valid")
+});
 
 /// What one call gave: the text for the model and the record for the client.
 #[derive(Debug, Clone)]
@@ -63,7 +171,7 @@ pub struct Outcome {
     pub text: String,
     /// `{name, input, ok, error, sources: [{title, url}]}`.
     pub record: Value,
-    /// A document read in full (`WebFetch`).
+    /// A document read in full (`web_fetch`).
     pub document: Option<Document>,
 }
 
@@ -152,10 +260,10 @@ impl Library {
         })
     }
 
-    /// The papers the searches of this answer found (`PaperSearch` sources, in order) that are not read yet (T297).
+    /// The papers the searches of this answer found (`paper_search` sources, in order) that are not read yet (T297).
     pub fn unread(&self, records: &[Value], same_title: f64) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for r in records.iter().filter(|r| r["name"] == "PaperSearch") {
+        for r in records.iter().filter(|r| r["name"] == PAPER_SEARCH) {
             for s in r["sources"].as_array().into_iter().flatten() {
                 let Some(url) = s["url"].as_str().filter(|u| u.starts_with("http")) else {
                     continue;
@@ -163,7 +271,7 @@ impl Library {
                 let title = s["title"].as_str().unwrap_or_default();
                 let fetched = records
                     .iter()
-                    .any(|f| f["name"] == "WebFetch" && f["input"] == url);
+                    .any(|f| f["name"] == WEB_FETCH && f["input"] == url);
                 let twice = out
                     .iter()
                     .any(|u| u == url || (arxiv_id(url).is_some() && arxiv_id(u) == arxiv_id(url)));
@@ -209,7 +317,7 @@ pub fn gap_schema() -> ToolSchema {
         "type": "function",
         "function": {
             "name": GAP_TOOL,
-            "description": "Finds research gaps in the papers read in this answer (every WebFetch of a paper and \
+            "description": "Finds research gaps in the papers read in this answer (every web_fetch of a paper and \
                 every attached file is registered as P1, P2, ...). It extracts each paper's own limitations and \
                 future work with quotations checked against the text, tags them with your concepts and applies the \
                 rules G1-G4 (shared limitation, unresolved conflict, unexplored combination, stated future work). \
@@ -278,21 +386,26 @@ pub fn topic_from(
 /// The server tools of a running server.
 pub struct ServerTools {
     settings: ServerToolSettings,
-    client: WebClient,
+    /// The network of the web tools, polite, shared by every answer (its cache and its turns per site).
+    web: Arc<dyn WebTransport>,
+    /// The network of the search API alone (its host trusted).
+    search_web: Option<Arc<dyn WebTransport>>,
     schemas: Vec<ToolSchema>,
+    /// The sandbox `code_execution` runs in; `None` leaves the tool out.
+    sandbox: Option<Arc<Sandbox>>,
     root: PathBuf,
 }
 
-/// Lets the sync tools use the async client from a blocking thread.
+/// Lets the sync tools use the async client from a blocking thread of the runtime.
 struct Bridge {
     client: WebClient,
-    handle: tokio::runtime::Handle,
 }
 
 impl WebTransport for Bridge {
     fn get(&self, url: &str, accept: &str) -> Result<Page, ToolError> {
-        let page = self
-            .handle
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| ToolError::new("web_unavailable", "no runtime for the web client"))?;
+        let page = handle
             .block_on(self.client.get(url, accept))
             .map_err(|e| ToolError::new(e.code, e.message))?;
         Ok(Page {
@@ -305,32 +418,97 @@ impl WebTransport for Bridge {
     }
 }
 
+/// The host of an address, for the search API (`http://searxng:8080/search` → `searxng`).
+fn reqwest_host(url: &str) -> Option<String> {
+    let rest = url.trim().split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// The polite settings of the web settings.
+fn polite(web: &laris_config::settings::Web) -> PoliteSettings {
+    PoliteSettings {
+        respect_robots: web.respect_robots,
+        robots_agent: web.robots_agent.clone(),
+        host_interval: Duration::from_millis(web.host_interval_ms),
+        cache_ttl: Duration::from_secs(web.cache_seconds),
+        cache_entries: usize::try_from(web.cache_entries).unwrap_or(usize::MAX),
+    }
+}
+
 impl ServerTools {
     /// The tools of `settings`, or `None` when they are off.
     pub fn new(settings: ServerToolSettings) -> Result<Option<Self>, String> {
         if !settings.enabled {
             return Ok(None);
         }
-        let client = WebClient::new(WebOptions {
+        let options = |trusted_hosts: Vec<String>| WebOptions {
             timeout: Duration::from_secs(settings.web.timeout_seconds.max(1)),
             max_bytes: usize::try_from(settings.web.max_bytes).unwrap_or(usize::MAX),
             max_redirects: settings.web.max_redirects,
-            user_agent: settings.web.user_agent.clone(),
-        })
-        .map_err(|e| format!("server tools: {e:?}"))?;
-        let root = std::env::temp_dir();
+            user_agent: settings.web.agent(),
+            trusted_hosts,
+        };
+        let client =
+            WebClient::new(options(Vec::new())).map_err(|e| format!("server tools: {e:?}"))?;
+        let web: Arc<dyn WebTransport> = Arc::new(Polite::new(
+            Arc::new(Bridge { client }),
+            polite(&settings.web),
+        ));
+        // the search API is the deployment's own (a SearXNG container on its network): its one host is trusted,
+        // for searches alone; every page the model reads still goes through the public-only client above
+        let search_host = reqwest_host(&settings.web.search_url);
+        let search_web: Option<Arc<dyn WebTransport>> = match search_host {
+            Some(host) => {
+                let client = WebClient::new(options(vec![host]))
+                    .map_err(|e| format!("server tools: {e:?}"))?;
+                Some(Arc::new(Polite::new(
+                    Arc::new(Bridge { client }),
+                    polite(&settings.web),
+                )))
+            }
+            None => None,
+        };
+        let root = std::env::temp_dir().join(format!("laris-server-tools-{}", std::process::id()));
         // the schemas once, from a registry that is never called
         let ctx = Self::context(&settings, &root)?;
         let ctx = ctx.with_web(Arc::new(Refuse));
-        let schemas = Registry::web_only(ctx)
+        let mut schemas: Vec<ToolSchema> = Registry::server_web(ctx)
             .schemas()
             .into_iter()
             .filter(|s| SERVER_TOOLS.contains(&s.function.name.as_str()))
             .collect();
+        // code runs only confined: no network, writes in its own folder alone
+        let sandbox = if settings.code.enabled {
+            std::fs::create_dir_all(&root).map_err(|e| format!("server tools: {e}"))?;
+            match Sandbox::detect(
+                SandboxPolicy::workspace([root.clone()]).with_network(false),
+                settings.code.sandbox_helper.clone(),
+            ) {
+                Ok(sandbox) => {
+                    schemas.push(code_schema());
+                    Some(Arc::new(sandbox))
+                }
+                Err(e) => {
+                    eprintln!(
+                        "laris-server: code_execution is not offered: no sandbox on this server ({e})"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if settings.advisor.enabled {
+            schemas.push(ADVISOR_SCHEMA.clone());
+        }
         Ok(Some(Self {
             settings,
-            client,
+            web,
+            search_web,
             schemas,
+            sandbox,
             root,
         }))
     }
@@ -345,19 +523,32 @@ impl ServerTools {
         };
         // the registry keeps whole documents; what the model reads is cut in `outcome`
         all.tools.result_max_chars = u32::try_from(DOCUMENT_CHARS * 2).unwrap_or(u32::MAX);
+        all.tools.bash_default_timeout_seconds = settings.code.timeout_seconds;
+        all.tools.bash_max_timeout_seconds = settings.code.timeout_seconds;
+        all.tools.bash_output_max_chars = settings.code.output_chars;
         // the server image has no PDF programs: the built-in reader only
         all.vault.ocr.enabled = false;
+        std::fs::create_dir_all(root).map_err(|e| format!("server tools: {e}"))?;
         Context::new(root, &all).map_err(|e| format!("server tools: {}", e.message))
     }
 
-    /// The schemas of the tools named in `allowed` (all when `None`) that the client does not offer itself.
-    pub fn offered(&self, allowed: Option<&[String]>, client: &[String]) -> Vec<ToolSchema> {
+    /// The schemas of the tools named in `allowed` (all when `None`).
+    pub fn offered(&self, allowed: Option<&[String]>) -> Vec<ToolSchema> {
         self.schemas
             .iter()
             .filter(|s| allowed.is_none_or(|a| a.contains(&s.function.name)))
-            .filter(|s| !client.contains(&s.function.name))
             .cloned()
             .collect()
+    }
+
+    /// Whether `name` is one of the server's tools as configured.
+    pub fn has(&self, name: &str) -> bool {
+        self.schemas.iter().any(|s| s.function.name == name)
+    }
+
+    /// The advisor's settings.
+    pub fn advisor(&self) -> &AdvisorSettings {
+        &self.settings.advisor
     }
 
     /// Most characters of one result given to the model.
@@ -383,30 +574,52 @@ impl ServerTools {
         }
     }
 
-    /// Runs `name` with the JSON `arguments`.
-    pub async fn call(&self, name: &str, arguments: &str) -> Outcome {
+    /// The folder `code_execution` keeps for the answer `answer`.
+    pub fn workspace(&self, answer: &str) -> PathBuf {
+        let safe: String = answer
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.root.join(format!("code-{safe}"))
+    }
+
+    /// Runs `name` with the JSON `arguments`; `answer` names the answer (the folder of `code_execution`).
+    pub async fn call(&self, name: &str, arguments: &str, answer: &str) -> Outcome {
         let mut args: Map<String, Value> = serde_json::from_str(arguments).unwrap_or_default();
-        if name == "WebFetch" {
+        if name == WEB_FETCH {
             // the whole document for the analysis; the model gets the cut below
             args.insert("max_chars".into(), json!(DOCUMENT_CHARS));
         }
         let input = args
             .get("query")
             .or_else(|| args.get("url"))
+            .or_else(|| args.get("language"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let handle = tokio::runtime::Handle::current();
-        let (client, settings, root) = (
-            self.client.clone(),
+        let (web, search_web, settings, root) = (
+            Arc::clone(&self.web),
+            self.search_web.clone(),
             self.settings.clone(),
             self.root.clone(),
         );
         let owned = name.to_owned();
-        let ran = tokio::task::spawn_blocking(move || {
-            let ctx =
-                Self::context(&settings, &root)?.with_web(Arc::new(Bridge { client, handle }));
-            Ok::<Value, String>(Registry::web_only(ctx).call(&owned, &args))
+        let code = (name == CODE_EXECUTION).then(|| (self.sandbox.clone(), self.workspace(answer)));
+        let ran = tokio::task::spawn_blocking(move || match code {
+            Some((sandbox, folder)) => run_code(&settings, sandbox, &folder, &args),
+            None => {
+                let mut ctx = Self::context(&settings, &root)?.with_web(web);
+                if let Some(search) = search_web {
+                    ctx = ctx.with_search_web(search);
+                }
+                Ok::<Value, String>(Registry::server_web(ctx).call(&owned, &args))
+            }
         })
         .await;
         let value = match ran {
@@ -415,6 +628,14 @@ impl ServerTools {
             Err(e) => json!({"error": {"code": "server_tool_failed", "message": e.to_string()}}),
         };
         self.outcome(name, &input, &value)
+    }
+
+    /// Removes the folder of the answer `answer`, when it has one.
+    pub fn forget(&self, answer: &str) {
+        let folder = self.workspace(answer);
+        if folder.exists() {
+            std::fs::remove_dir_all(folder).ok();
+        }
     }
 
     fn outcome(&self, name: &str, input: &str, value: &Value) -> Outcome {
@@ -444,7 +665,7 @@ impl ServerTools {
             None if error.is_empty() => push(value),
             None => {}
         }
-        let document = (name == "WebFetch" && error.is_empty())
+        let document = (name == WEB_FETCH && error.is_empty())
             .then(|| {
                 let text = value.get("content").and_then(Value::as_str)?;
                 let field = |k: &str| value.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -478,6 +699,55 @@ impl ServerTools {
             document,
         }
     }
+}
+
+/// One `code_execution` run: the program is written into the answer's folder and run there by the client's own
+/// `bash` tool, confined by the sandbox (no network, writes in that folder alone), within the time and output limits.
+fn run_code(
+    settings: &ServerToolSettings,
+    sandbox: Option<Arc<Sandbox>>,
+    folder: &std::path::Path,
+    args: &Map<String, Value>,
+) -> Result<Value, String> {
+    let Some(sandbox) = sandbox else {
+        return Ok(json!({"error": {"code": "sandbox_unavailable",
+            "message": "this server has no sandbox, so no code is run"}}));
+    };
+    let code = args.get("code").and_then(Value::as_str).unwrap_or_default();
+    if code.trim().is_empty() {
+        return Ok(json!({"error": {"code": "invalid_arguments", "message": "`code` is empty"}}));
+    }
+    let language = args
+        .get("language")
+        .and_then(Value::as_str)
+        .unwrap_or("python");
+    std::fs::create_dir_all(folder).map_err(|e| format!("cannot make the code folder: {e}"))?;
+    let command = match language {
+        "python" => {
+            std::fs::write(folder.join("main.py"), code)
+                .map_err(|e| format!("cannot write the program: {e}"))?;
+            format!("{} main.py", settings.code.python)
+        }
+        "bash" => code.to_owned(),
+        other => {
+            return Ok(json!({"error": {"code": "invalid_arguments",
+                "message": format!("language `{other}`: python or bash")}}));
+        }
+    };
+    let ctx = ServerTools::context(settings, folder)?.with_sandbox(sandbox);
+    let mut registry = Registry::client(ctx);
+    let mut out = registry.call(
+        laris_tools::names::BASH,
+        &json!({"command": command})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    );
+    if let Some(map) = out.as_object_mut() {
+        map.remove("cwd");
+        map.insert("language".into(), json!(language));
+    }
+    Ok(out)
 }
 
 /// A transport for the schemas only.
@@ -527,7 +797,7 @@ mod tests {
     }
 
     #[test]
-    fn off_by_default_and_only_web_tools() {
+    fn off_by_default_and_only_server_tools() {
         assert!(
             ServerTools::new(ServerToolSettings::default())
                 .unwrap()
@@ -535,29 +805,116 @@ mod tests {
         );
         let t = tools();
         let names: Vec<_> = t
-            .offered(None, &[])
+            .offered(None)
             .into_iter()
             .map(|s| s.function.name)
             .collect();
         assert!(names.iter().all(|n| SERVER_TOOLS.contains(&n.as_str())));
-        assert!(names.contains(&"PaperSearch".to_owned()));
+        assert!(names.contains(&"paper_search".to_owned()));
+        assert!(
+            !names.iter().any(|n| n == CODE_EXECUTION || n == ADVISOR),
+            "code execution and the advisor are off by default: {names:?}"
+        );
         assert!(
             !names
                 .iter()
-                .any(|n| n == "Bash" || n == "Read" || n == "Write")
+                .any(|n| n == "bash" || n == "str_replace_based_edit_tool" || n == "memory")
         );
     }
 
     #[test]
-    fn a_tool_the_client_runs_itself_is_not_offered() {
-        let t = tools();
-        let allowed = vec!["PaperSearch".to_owned(), "WebFetch".to_owned()];
+    fn the_workflow_chooses_among_the_server_tools() {
+        let t = ServerTools::new(ServerToolSettings {
+            enabled: true,
+            advisor: AdvisorSettings {
+                enabled: true,
+                ..AdvisorSettings::default()
+            },
+            ..ServerToolSettings::default()
+        })
+        .unwrap()
+        .unwrap();
+        let allowed = vec!["paper_search".to_owned(), ADVISOR.to_owned()];
         let names: Vec<_> = t
-            .offered(Some(&allowed), &["WebFetch".to_owned()])
+            .offered(Some(&allowed))
             .into_iter()
             .map(|s| s.function.name)
             .collect();
-        assert_eq!(names, vec!["PaperSearch".to_owned()]);
+        assert_eq!(names, vec!["paper_search".to_owned(), ADVISOR.to_owned()]);
+        assert!(t.has(ADVISOR) && !t.has(CODE_EXECUTION));
+    }
+
+    /// The sandbox helper, built on demand (a dependency's binary is not built by `cargo test`).
+    fn helper() -> Option<PathBuf> {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let built = std::process::Command::new(cargo)
+            .args([
+                "build",
+                "--offline",
+                "-p",
+                "laris-sandbox",
+                "--bin",
+                "laris-sandbox-helper",
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
+        let exe = std::env::current_exe().ok()?;
+        built
+            .then(|| {
+                exe.ancestors()
+                    .map(|dir| dir.join("laris-sandbox-helper"))
+                    .find(|path| path.is_file())
+            })
+            .flatten()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn code_runs_confined_in_a_folder_of_its_answer() {
+        let Ok(Some(t)) = ServerTools::new(ServerToolSettings {
+            enabled: true,
+            code: CodeSettings {
+                enabled: true,
+                sandbox_helper: helper(),
+                ..CodeSettings::default()
+            },
+            ..ServerToolSettings::default()
+        }) else {
+            panic!("server tools");
+        };
+        if !t.has(CODE_EXECUTION) {
+            eprintln!(
+                "no sandbox on this machine: code_execution is not offered, as it must not be"
+            );
+            return;
+        }
+        let o = t
+            .call(
+                CODE_EXECUTION,
+                r#"{"language": "bash", "code": "echo 6 > n.txt; cat n.txt"}"#,
+                "a1",
+            )
+            .await;
+        assert!(o.record["ok"] == true, "{}", o.text);
+        assert!(o.text.contains("6"), "{}", o.text);
+        // the next call of the answer sees the file; the network is closed
+        let o = t
+            .call(
+                CODE_EXECUTION,
+                r#"{"language": "bash", "code": "cat n.txt; (exec 3<>/dev/tcp/1.1.1.1/80) 2>/dev/null && echo open || echo closed"}"#,
+                "a1",
+            )
+            .await;
+        assert!(
+            o.text.contains("6") && o.text.contains("closed"),
+            "{}",
+            o.text
+        );
+        t.forget("a1");
+        assert!(!t.workspace("a1").exists());
+        let o = t
+            .call(CODE_EXECUTION, r#"{"language": "ruby", "code": "x"}"#, "a2")
+            .await;
+        assert_eq!(o.record["ok"], false);
     }
 
     #[test]
@@ -566,14 +923,14 @@ mod tests {
         let found = json!({"query": "q", "results": [
             {"title": "A", "url": "https://a.org/x", "pdf_url": "https://a.org/x.pdf", "year": 2024},
             {"title": "B", "url": "https://b.org/y", "pdf_url": ""}]});
-        let o = t.outcome("PaperSearch", "q", &found);
+        let o = t.outcome("paper_search", "q", &found);
         assert_eq!(o.record["sources"][0]["url"], "https://a.org/x.pdf");
         assert_eq!(o.record["sources"][1]["url"], "https://b.org/y");
         let read = json!({"url": "https://a.org/x.pdf", "title": "A", "content": "text"});
-        let o = t.outcome("WebFetch", "https://a.org/x.pdf", &read);
+        let o = t.outcome("web_fetch", "https://a.org/x.pdf", &read);
         assert_eq!(o.document.unwrap().text, "text");
         let failed = json!({"error": {"code": "blocked", "message": "not public"}});
-        let o = t.outcome("WebFetch", "http://10.0.0.1/", &failed);
+        let o = t.outcome("web_fetch", "http://10.0.0.1/", &failed);
         assert_eq!(o.record["ok"], false);
         assert_eq!(o.record["error"], "not public");
         assert!(cut(&"x".repeat(50), 10).starts_with("xxxxxxxxxx\n[cut"));
@@ -650,14 +1007,14 @@ mod tests {
         };
         assert_eq!(lib.add(attached, 0.9).as_deref(), Some("P1"));
         let records = vec![
-            json!({"name": "PaperSearch", "sources": [
+            json!({"name": "paper_search", "sources": [
                 {"title": "RAGTruth", "url": "https://papers.example.org/pdf/2401.00396"},
                 {"title": "LettuceDetect", "url": "https://papers.example.org/pdf/2502.17125"},
                 {"title": "ReDeEP", "url": "https://papers.example.org/pdf/2410.11414"}]}),
-            json!({"name": "PaperSearch", "sources": [
+            json!({"name": "paper_search", "sources": [
                 {"title": "LettuceDetect", "url": "https://papers.example.org/pdf/2502.17125v2"}]}),
-            json!({"name": "WebFetch", "input": "https://papers.example.org/pdf/2410.11414", "sources": []}),
-            json!({"name": "WebSearch", "sources": [{"title": "A blog", "url": "https://blog.example/x"}]}),
+            json!({"name": "web_fetch", "input": "https://papers.example.org/pdf/2410.11414", "sources": []}),
+            json!({"name": "web_search", "sources": [{"title": "A blog", "url": "https://blog.example/x"}]}),
         ];
         assert_eq!(
             lib.unread(&records, 0.9),
@@ -670,7 +1027,7 @@ mod tests {
     async fn a_private_address_is_refused() {
         let t = tools();
         let o = t
-            .call("WebFetch", r#"{"url": "http://127.0.0.1:1/"}"#)
+            .call("web_fetch", r#"{"url": "http://127.0.0.1:1/"}"#, "a")
             .await;
         assert_eq!(o.record["ok"], false, "{:?}", o.record);
     }

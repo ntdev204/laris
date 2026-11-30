@@ -100,9 +100,11 @@ function StemTrail({ steps, running }: { steps?: StemStep[]; running?: boolean }
 }
 
 const toolLabels: Record<string, string> = {
-  PaperSearch: "Tìm bài báo (OpenAlex)",
-  WebSearch: "Tìm trên web",
-  WebFetch: "Đọc",
+  paper_search: "Tìm bài báo (OpenAlex)",
+  web_search: "Tìm trên web",
+  web_fetch: "Đọc",
+  code_execution: "Chạy mã",
+  advisor: "Hỏi cố vấn",
   analyze_research_gaps: "Phân tích khoảng trống (G1–G4)",
   ReadDocument: "Đọc và tóm tắt tệp đính kèm",
 };
@@ -110,8 +112,8 @@ const toolLabels: Record<string, string> = {
 /** What the server searched and read for an answer, as one quiet line that opens to the list. */
 function ToolTrail({ tools, running }: { tools?: ToolRecord[]; running?: boolean }) {
   if (!tools?.length) return null;
-  const read = tools.filter((t) => t.name === "WebFetch" && t.ok).length;
-  const searched = tools.filter((t) => t.name !== "WebFetch" && t.name !== "analyze_research_gaps").length;
+  const read = tools.filter((t) => t.name === "web_fetch" && t.ok).length;
+  const searched = tools.filter((t) => t.name === "paper_search" || t.name === "web_search").length;
   return (
     <details className="trail group" open={running}>
       <summary>
@@ -128,7 +130,7 @@ function ToolTrail({ tools, running }: { tools?: ToolRecord[]; running?: boolean
               <span className="break-words">{tool.input}</span>
               {!tool.ok && <span className="text-destructive">không đọc được: {tool.error}</span>}
             </div>
-            {!!tool.sources?.length && tool.name !== "WebFetch" && (
+            {!!tool.sources?.length && tool.name !== "web_fetch" && (
               <ul className="mt-1 space-y-0.5">
                 {tool.sources.slice(0, 10).map((source, i) => (
                   <li key={i} className="truncate">

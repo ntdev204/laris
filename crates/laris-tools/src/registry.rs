@@ -22,6 +22,7 @@ type Handler = Box<dyn Fn(&Args) -> Result<Value, ToolError> + Send + Sync>;
 pub struct LocalTool {
     schema: ToolSchema,
     writes: bool,
+    read_commands: Vec<String>,
     untrusted: bool,
     handler: Handler,
 }
@@ -40,9 +41,18 @@ impl LocalTool {
         Self {
             schema: function_schema(name, description, parameters),
             writes,
+            read_commands: Vec::new(),
             untrusted,
             handler: Box::new(handler),
         }
+    }
+
+    /// For a tool with a `command` argument (the text editor, the memory tool): the commands that only read, so a
+    /// call with one of them is not asked about although the tool `writes`.
+    #[must_use]
+    pub fn read_only_commands(mut self, commands: &[&str]) -> Self {
+        self.read_commands = commands.iter().map(|c| (*c).to_owned()).collect();
+        self
     }
 }
 
@@ -73,10 +83,23 @@ pub trait RemoteTools: Send {
 pub struct ToolInfo {
     /// Changes files or state: asked about by default.
     pub writes: bool,
+    /// The values of its `command` argument that only read (empty: every call is as `writes` says).
+    pub read_commands: Vec<String>,
     /// Its output carries third-party content.
     pub untrusted: bool,
     /// Runs in another process.
     pub remote: bool,
+}
+
+impl ToolInfo {
+    /// Whether this call changes files or state: a tool that writes, unless its `command` is one that only reads.
+    pub fn writes_for(&self, arguments: &Args) -> bool {
+        self.writes
+            && !arguments
+                .get("command")
+                .and_then(Value::as_str)
+                .is_some_and(|c| self.read_commands.iter().any(|r| r == c))
+    }
 }
 
 enum Origin {
@@ -94,22 +117,24 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// The six coding tools, `save_memory` and `use_skill` over `ctx`.
-    pub fn with_local_tools(ctx: Context) -> Self {
-        let ctx = Arc::new(ctx);
-        let mut registry = Self {
-            ctx: Arc::clone(&ctx),
+    fn empty(ctx: Arc<Context>) -> Self {
+        Self {
+            ctx,
             locals: Vec::new(),
             remotes: Vec::new(),
             schemas: Vec::new(),
             index: BTreeMap::new(),
-        };
-        let mut all = crate::files::tools(&ctx);
-        all.extend(crate::search::tools(&ctx));
-        all.push(crate::bash::tool(&ctx));
-        all.extend(crate::memory::tools(&ctx));
+        }
+    }
+
+    /// The client tools over `ctx` (T298): the text editor, `bash`, `memory` (with a memory folder), and the custom
+    /// `glob`, `grep`, `use_skill`, `now` and knowledge tools. No web tool: searching and reading the web are the
+    /// server's tools. The browser toolset is a remote source ([`crate::BrowserTools`]).
+    pub fn client(ctx: Context) -> Self {
+        let ctx = Arc::new(ctx);
+        let mut registry = Self::empty(Arc::clone(&ctx));
+        let mut all = crate::client::tools(&ctx);
         all.extend(crate::knowledge::tools(&ctx));
-        all.extend(crate::web::tools(&ctx));
         for tool in all {
             registry
                 .register(tool)
@@ -118,18 +143,12 @@ impl Registry {
         registry
     }
 
-    /// Only the web tools (`WebFetch`, `WebSearch`, `PaperSearch`, `now`) over `ctx`: no file, shell or memory tool.
-    /// The server runs these for a client that has no tools of its own, as Claude's server tools are run (T273).
-    pub fn web_only(ctx: Context) -> Self {
+    /// The server's web tools over `ctx`: `web_search`, `web_fetch` and `paper_search`, and nothing else: no file,
+    /// shell or memory tool can be reached. The server runs them for every client (T273, T298).
+    pub fn server_web(ctx: Context) -> Self {
         let ctx = Arc::new(ctx);
-        let mut registry = Self {
-            ctx: Arc::clone(&ctx),
-            locals: Vec::new(),
-            remotes: Vec::new(),
-            schemas: Vec::new(),
-            index: BTreeMap::new(),
-        };
-        for tool in crate::web::tools(&ctx) {
+        let mut registry = Self::empty(Arc::clone(&ctx));
+        for tool in crate::server::web::tools(&ctx) {
             registry
                 .register(tool)
                 .expect("the built-in tool names are distinct");
@@ -143,6 +162,7 @@ impl Registry {
         self.check_new(&name)?;
         let info = ToolInfo {
             writes: tool.writes,
+            read_commands: tool.read_commands.clone(),
             untrusted: tool.untrusted,
             remote: false,
         };
@@ -164,6 +184,7 @@ impl Registry {
         for schema in schemas {
             let info = ToolInfo {
                 writes: true,
+                read_commands: Vec::new(),
                 untrusted: true,
                 remote: true,
             };
@@ -206,7 +227,10 @@ impl Registry {
         let Some((origin, info)) = self.index.get(name) else {
             return ToolError::new("unknown_tool", format!("unknown tool: {name}")).to_value();
         };
-        let (untrusted, remote) = (info.untrusted, info.remote);
+        // a tool with commands that only read carries outside content from those alone (a `view`, not a `create`)
+        let untrusted =
+            info.untrusted && (info.read_commands.is_empty() || !info.writes_for(arguments));
+        let remote = info.remote;
         let schema = self
             .schemas
             .iter()
