@@ -2561,3 +2561,14 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Status: done
 - Note: 2026-11-30 (owner: "khởi động lại toàn bộ server (docker) và chạy trên web chat"). The public address
   (Tailscale Funnel to 127.0.0.1:38880) answers 502: nothing of this stack listens there; the test used port 38443.
+
+### T304 — Browser actions wait 15 s
+- Requirements: SR-C7
+- Depends: T303
+- Deliverables:
+  - Docker: the Playwright container runs with `--timeout-action=${LARIS_BROWSER_ACTION_MS:-15000}`
+    (`docker/laris.env.example`, `docker/laris.sh`); the terminal's documented config passes the same
+- Validation: `docker compose config`; the container restarted with the flag; `cargo xtask spec`
+- Status: done
+- Note: 2026-11-30 (owner: "tăng timeout-action của playwright lên 15000"). In the production test of 2.0.0 the click
+  on "Learn more" timed out at Playwright's 5 s waiting for the next page; the model recovered with a wait.

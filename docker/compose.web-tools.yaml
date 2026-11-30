@@ -58,6 +58,8 @@ services:
       - --allowed-hosts=playwright:8931
       - --isolated
       - --image-responses=omit
+      # a click that starts a navigation waits for it: 5 s (Playwright's default) cut the click on a slow page (T304)
+      - --timeout-action=${LARIS_BROWSER_ACTION_MS:-15000}
       - --output-dir=/tmp/playwright-mcp
       - --user-agent=laris (+${LARIS_WEB_CONTACT:-no contact given})
     networks: [render, browse]
