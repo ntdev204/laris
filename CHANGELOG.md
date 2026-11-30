@@ -6,7 +6,13 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-11-30
+## [2.0.1] - 2026-11-30
+
+### Changed
+- **Browser actions wait 15 s (T304):** the Playwright container runs with `--timeout-action` from
+  `LARIS_BROWSER_ACTION_MS` (default 15000); Playwright's 5 s cut a click whose next page was still loading.
+
+## [2.0.0] - 2026-11-30 (not published: its release run was cancelled; 2.0.1 carries it)
 
 ### Changed (breaking)
 - **Client tools and server tools (T298, ADR-027):** the tools follow Claude's split and names. Client tools on the
