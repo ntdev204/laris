@@ -15,16 +15,16 @@ name = "laris"
 path = "src/main.rs"
 
 [dependencies]
-laris-config = { path = "../laris-config", version = "2.1.2" }
-laris-core = { path = "../laris-core", version = "2.1.2" }
-laris-gap = { path = "../laris-gap", version = "2.1.2" }
-laris-model-client = { path = "../laris-model-client", version = "2.1.2" }
-laris-protocol = { path = "../laris-protocol", version = "2.1.2" }
-laris-policy = { path = "../laris-policy", version = "2.1.2" }
-laris-sandbox = { path = "../laris-sandbox", version = "2.1.2" }
-laris-store = { path = "../laris-store", version = "2.1.2" }
-laris-tools = { path = "../laris-tools", version = "2.1.2" }
-laris-tui = { path = "../laris-tui", version = "2.1.2" }
+laris-config = { path = "../laris-config", version = "2.1.3" }
+laris-core = { path = "../laris-core", version = "2.1.3" }
+laris-gap = { path = "../laris-gap", version = "2.1.3" }
+laris-model-client = { path = "../laris-model-client", version = "2.1.3" }
+laris-protocol = { path = "../laris-protocol", version = "2.1.3" }
+laris-policy = { path = "../laris-policy", version = "2.1.3" }
+laris-sandbox = { path = "../laris-sandbox", version = "2.1.3" }
+laris-store = { path = "../laris-store", version = "2.1.3" }
+laris-tools = { path = "../laris-tools", version = "2.1.3" }
+laris-tui = { path = "../laris-tui", version = "2.1.3" }
 ring = "0.17"
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
