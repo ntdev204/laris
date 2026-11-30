@@ -123,7 +123,7 @@ function ToolTrail({ tools, running }: { tools?: ToolRecord[]; running?: boolean
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-foreground">{toolLabels[tool.name] ?? tool.name}</span>
               {tool.paper_id && <Badge variant="outline">{tool.paper_id}</Badge>}
-              <span className="[overflow-wrap:anywhere]">{tool.input}</span>
+              <span className="break-words">{tool.input}</span>
               {!tool.ok && <span className="text-destructive">không đọc được: {tool.error}</span>}
             </div>
             {!!tool.sources?.length && tool.name !== "WebFetch" && (
@@ -409,13 +409,46 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
     }
   }
 
+  // Before the first message the composer is tall, its buttons on a row below the text; in a chat it is one line,
+  // attach and send beside the text, and grows with what is typed.
+  const compact = !!chat;
+  const attachButton = (
+    <InputGroupButton type="button" variant="ghost" size="icon-sm" className="shrink-0 rounded-full text-muted-foreground"
+      onClick={() => fileInput.current?.click()} disabled={readingDraft}
+      aria-label={readingDraft ? "Đang đọc tệp" : "Đính kèm tệp"}
+      title="PDF hoặc tệp văn bản UTF-8: TXT, Markdown, CSV, JSON…">
+      {readingDraft ? <Loader2 className="animate-spin" /> : <Paperclip />}
+    </InputGroupButton>
+  );
+  const sendButton = active ? (
+    <InputGroupButton type="button" size="icon-sm" variant="default" className="shrink-0 rounded-full" aria-label="Dừng phản hồi"
+      onClick={() => controller.current?.abort()}><Square className="size-3 fill-current" /></InputGroupButton>
+  ) : (
+    <InputGroupButton type="submit" size="icon-sm" variant="default" className="shrink-0 rounded-full" aria-label="Gửi tin nhắn"
+      disabled={!loaded || !!live || readingDraft || (!draft.text.trim() && !draft.files.length)}><ArrowUp /></InputGroupButton>
+  );
+  const textarea = (
+    <InputGroupTextarea
+      ref={prompt}
+      rows={compact ? 1 : 2}
+      aria-label="Tin nhắn"
+      placeholder={compact ? "Hỏi tiếp…" : "Hỏi bất cứ điều gì, hoặc đính kèm bài báo…"}
+      value={draft.text}
+      onChange={(event) => updateDraft(draftKey, { text: event.target.value, issue: "" })}
+      onKeyDown={onPromptKey}
+      className={compact
+        ? "max-h-52 min-h-0 resize-none px-1 py-1.5 !text-base leading-6"
+        : "max-h-52 min-h-12 resize-none px-4 pt-3.5 pb-1 !text-base"}
+    />
+  );
+
   const composer = (
     <form onSubmit={send}>
       <input ref={fileInput} type="file" multiple accept={fileAccept} onChange={chooseFiles}
         hidden aria-label="Chọn tệp văn bản" />
-      <InputGroup className="composer h-auto">
+      <InputGroup className="composer h-auto flex-col">
         {draft.files.length > 0 && (
-          <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3">
+          <div className="flex w-full flex-wrap gap-2 px-3 pt-3">
             {draft.files.map((file) => (
               <Badge key={file.id} variant="secondary" className="h-8 max-w-full gap-2 rounded-lg pl-2.5 pr-1">
                 <FileText /><span className="truncate" title={file.name}>{file.name}</span>
@@ -425,33 +458,23 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                 </Button>
               </Badge>
             ))}
-          </InputGroupAddon>
+          </div>
         )}
-        <InputGroupTextarea
-          ref={prompt}
-          rows={chat ? 1 : 2}
-          aria-label="Tin nhắn"
-          placeholder={chat ? "Hỏi tiếp…" : "Hỏi bất cứ điều gì, hoặc đính kèm bài báo…"}
-          value={draft.text}
-          onChange={(event) => updateDraft(draftKey, { text: event.target.value, issue: "" })}
-          onKeyDown={onPromptKey}
-          className="max-h-52 min-h-12 resize-none px-4 pt-3.5 pb-1 !text-base"
-        />
-        <InputGroupAddon align="block-end" className="justify-between px-2.5 pb-2.5">
-          <InputGroupButton type="button" variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground"
-            onClick={() => fileInput.current?.click()} disabled={readingDraft}
-            aria-label={readingDraft ? "Đang đọc tệp" : "Đính kèm tệp"}
-            title="PDF hoặc tệp văn bản UTF-8: TXT, Markdown, CSV, JSON…">
-            {readingDraft ? <Loader2 className="animate-spin" /> : <Paperclip />}
-          </InputGroupButton>
-          {active ? (
-            <InputGroupButton type="button" size="icon-sm" variant="default" className="rounded-full" aria-label="Dừng phản hồi"
-              onClick={() => controller.current?.abort()}><Square className="size-3 fill-current" /></InputGroupButton>
-          ) : (
-            <InputGroupButton type="submit" size="icon-sm" variant="default" className="rounded-full" aria-label="Gửi tin nhắn"
-              disabled={!loaded || !!live || readingDraft || (!draft.text.trim() && !draft.files.length)}><ArrowUp /></InputGroupButton>
-          )}
-        </InputGroupAddon>
+        {compact ? (
+          <div className="flex w-full items-end gap-1 p-2">
+            {attachButton}
+            {textarea}
+            {sendButton}
+          </div>
+        ) : (
+          <>
+            {textarea}
+            <div className="flex w-full items-center justify-between px-2.5 pb-2.5">
+              {attachButton}
+              {sendButton}
+            </div>
+          </>
+        )}
       </InputGroup>
       {draft.issue && <p className="mt-2 text-sm text-destructive" role="alert">{draft.issue}</p>}
     </form>
@@ -574,7 +597,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                 aria-label="Nội dung cuộc chat"
                 tabIndex={0}
               >
-                <ol className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10 sm:px-6">
+                <ol className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 pt-4 pb-10 sm:px-6">
                   {chat.messages.map((message) => (
                     <li key={message.id} className={message.role === "user" ? "flex justify-end" : "group/reply min-w-0"}>
                       {message.role === "user" ? (
@@ -589,7 +612,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                               ))}
                             </div>
                           )}
-                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
+                          <p className="whitespace-pre-wrap break-words">{message.text}</p>
                         </div>
                       ) : (
                         <>
@@ -616,7 +639,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                 </ol>
               </div>
               <div className="composer-dock">
-                <div className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6">
+                <div className="mx-auto w-full max-w-4xl px-4 pb-3 sm:px-6">
                   {issue && <Alert className="mb-2" role="status"><AlertDescription>{issue}</AlertDescription></Alert>}
                   {!active && last && (last.interrupted || last.role === "user") && (
                     <Button variant="outline" size="sm" className="mb-2 rounded-full" disabled={!!live} onClick={retry}>
@@ -645,7 +668,7 @@ function Workspace({ maxRequestBytes }: { maxRequestBytes: number }) {
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">{label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+                      <span className="block text-xs text-muted-foreground">{hint}</span>
                     </span>
                   </button>
                 ))}

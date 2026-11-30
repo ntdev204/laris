@@ -37,7 +37,7 @@ function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <div className="text-lg font-semibold tabular-nums leading-tight">{value}</div>
-      <div className="truncate text-xs text-muted-foreground">{label}</div>
+      <div className="text-xs text-muted-foreground">{label}</div>
     </div>
   );
 }
@@ -122,7 +122,7 @@ export function GapPanel({ analysis, report }: { analysis?: GapAnalysis; report?
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Phân tích khoảng trống nghiên cứu</span>
-          <span className="block truncate text-xs text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             {analysis?.title ? `${analysis.title} · ` : ""}khoảng trống trong các bài đã đọc, không phải toàn bộ tài liệu
           </span>
         </span>
