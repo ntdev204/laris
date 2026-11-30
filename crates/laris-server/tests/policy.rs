@@ -2355,6 +2355,43 @@ async fn the_step_limit_never_takes_the_research_gap_analysis_away() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_research_gap_answer_is_never_written_from_memory() {
+    // T309: the model answers a research-gap question at once, with no search; the server sends it back to find
+    // papers, once, and the text from memory never reaches the client
+    let mut cfg = config(&repo());
+    cfg.server_tools.enabled = true;
+    let policy = Arc::new(Policy::load(&cfg, std::iter::empty(), None).expect("the policy loads"));
+    let (gw, seen, _) = stepped_with(
+        policy,
+        vec![
+            vec![Ok(text("GAPS FROM MEMORY")), Ok(stop())],
+            vec![Ok(text("STILL NO SEARCH")), Ok(stop())],
+        ],
+    );
+    let got = ask(
+        &gw,
+        json!({"messages": [{"role": "user", "content": "Tìm khoảng trống nghiên cứu về phát hiện ảo giác trong RAG"}],
+               "laris": {"kind": "turn", "session_id": "s"}}),
+    )
+    .await;
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2, "sent back once");
+    let note = sent[1]
+        .messages
+        .iter()
+        .filter_map(|m| match &m.content {
+            Some(laris_protocol::chat::Content::Text(t)) => Some(t.clone()),
+            _ => None,
+        })
+        .collect::<String>();
+    assert!(note.contains("Do not answer from memory"), "{note}");
+    assert!(!sent[1].tools.is_empty(), "the tools stay offered");
+    assert!(!got.wire.contains("GAPS FROM MEMORY"), "{}", got.wire);
+    // a second answer without search is not held forever: it reaches the client
+    assert!(got.text.contains("STILL NO SEARCH"), "{}", got.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_server_offers_its_browser_unless_the_client_brings_one() {
     let mut cfg = config(&repo());
     cfg.server_tools.enabled = true;

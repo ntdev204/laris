@@ -862,6 +862,10 @@ struct Run {
     gap_forced: bool,
     /// Visible text reached the client in this answer; an answer never ends without it (T305).
     answered: bool,
+    /// A research-gap answer that searched nothing was sent back to find papers, once (T309).
+    sent_to_search: bool,
+    /// The next turn of the loop starts a model step (T309).
+    restart: bool,
     /// The model was asked once more, without tools, for an answer that had no text yet (T305).
     retried: bool,
     /// When the client last heard from a step whose output is held, so a long step does not look stalled (T305).
@@ -1560,7 +1564,7 @@ impl Run {
     async fn answer_anyway(&mut self) -> bool {
         // a research-gap answer that read papers gets its analysis before it is written, also when the step
         // limit came first: the table of gaps is never lost to the limit (T308)
-        if self.holds() && !self.library.papers.is_empty() {
+        if self.holds() && self.has_findings() {
             self.read_then_analyse();
             return true;
         }
@@ -1613,11 +1617,39 @@ impl Run {
             .held
             .iter()
             .any(|c| c.choices.iter().any(|ch| !ch.delta.tool_calls.is_empty()));
-        if !self.holds() || to_client || self.library.papers.is_empty() {
+        if !self.holds() || to_client {
             return false;
         }
-        self.read_then_analyse();
+        if self.has_findings() {
+            self.read_then_analyse();
+            return true;
+        }
+        // nothing searched or read yet: a research-gap answer is never written from memory; the model is sent back
+        // to find papers, once (T309)
+        if self.sent_to_search {
+            return false;
+        }
+        self.sent_to_search = true;
+        self.held.clear();
+        self.filter.visible.clear();
+        self.note(
+            "This is a research-gap question and no paper has been found or read yet. Do not answer from memory. \
+             Search for papers now with paper_search (and web_search), read the relevant ones with web_fetch, then \
+             call analyze_research_gaps before the final answer.",
+        );
+        self.restart = true;
         true
+    }
+
+    /// Papers read, or found by a search and not read yet.
+    fn has_findings(&self) -> bool {
+        let same = self
+            .policy
+            .server_tools
+            .as_ref()
+            .map_or(1.0, |t| t.same_title());
+        !self.library.papers.is_empty()
+            || !self.library.unread(&self.server_records, same).is_empty()
     }
 
     /// Drops the held text and queues the papers found and not read; the loop reads them, then asks for the
@@ -1760,6 +1792,8 @@ fn filtered(
         backlog: None,
         gap_forced: false,
         answered: false,
+        sent_to_search: false,
+        restart: false,
         retried: false,
         beat: std::time::Instant::now(),
         server_records: Vec::new(),
@@ -1791,6 +1825,11 @@ fn filtered(
         loop {
             if let Some(item) = run.queue.pop_front() {
                 return Some((item, run));
+            }
+            if run.restart {
+                run.restart = false;
+                run.start().await;
+                continue;
             }
             if let Some(backlog) = run.backlog.as_mut() {
                 // before the analysis, every paper found is read, one per turn of the loop (T297)

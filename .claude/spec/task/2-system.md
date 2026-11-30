@@ -2636,3 +2636,18 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30 (owner: "tại sao lại mất phần bảng tìm khoảng trống nghiên cứu"). A research-gap answer from the
   web (320 s, 13 314 characters) came without its tables. When the model still called tools at the step limit, the
   answer used to end empty; after T305 it was written without the analysis.
+
+### T309 — A research-gap answer is never written from memory
+- Requirements: SR-C7
+- Depends: T308
+- Deliverables:
+  - `policy/gateway.rs`: a research-gap step that ends before any paper is found or read is dropped and the model is
+    sent back, once, to search, read and analyse; a step that searched but read nothing reads what the searches found
+    and runs the analysis (T297), as one that read papers does
+  - Test `a_research_gap_answer_is_never_written_from_memory`
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`
+- Status: done
+- Note: 2026-11-30 (owner: "còn tồi hơn đợt trước, không đúng quy trình, không tạo md cho từng bài báo, cũng không
+  thấy bảng"). The owner's turn ran 30 s and wrote 6 566 characters with no paper read, so no summary file and no
+  analysis. The same question asked directly ran the whole process (4 searches, 48 reads, 25 summary files, the
+  analysis with 4 ranked gaps).
