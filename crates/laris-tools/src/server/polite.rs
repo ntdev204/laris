@@ -275,6 +275,28 @@ impl WebTransport for Polite {
         Ok(page)
     }
 
+    fn get_with(
+        &self,
+        url: &str,
+        accept: &str,
+        headers: &[(String, String)],
+    ) -> Result<Page, ToolError> {
+        if headers.is_empty() {
+            return self.get(url, accept);
+        }
+        // an API with a key: paced like any site, answers cached by address (the key is not part of the answer)
+        let key = (url.to_owned(), accept.to_owned());
+        if let Some(page) = self.cached(&key) {
+            return Ok(page);
+        }
+        if let Some(host) = host_of(url) {
+            self.pace(&host);
+        }
+        let page = self.inner.get_with(url, accept, headers)?;
+        self.keep(key, &page);
+        Ok(page)
+    }
+
     fn allowed(&self, url: &str) -> Result<(), ToolError> {
         if !self.settings.respect_robots {
             return Ok(());

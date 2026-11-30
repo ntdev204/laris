@@ -5,7 +5,7 @@ use crate::checkpoints::Checkpoints;
 use crate::error::ToolError;
 use crate::knowledge::Knowledge;
 use crate::scope::Scope;
-use crate::server::WebTransport;
+use crate::server::{PageRenderer, WebTransport};
 use laris_config::Settings;
 use laris_config::settings::{Tools, Vault, Web};
 use laris_sandbox::{PythonEnv, Sandbox};
@@ -49,6 +49,10 @@ pub struct Context {
     pub search_web: Option<Arc<dyn WebTransport>>,
     /// Settings of the web tools.
     pub web_settings: Web,
+    /// Semantic Scholar's API key for `paper_search` (T299); `None` asks without one. Never shown to the model.
+    pub paper_key: Option<String>,
+    /// The browser that renders a page built by scripts for `web_fetch` (T299); `None` reads the HTML only.
+    pub renderer: Option<Arc<dyn PageRenderer>>,
 }
 
 impl Context {
@@ -75,6 +79,8 @@ impl Context {
             knowledge: None,
             web: None,
             search_web: None,
+            paper_key: None,
+            renderer: None,
             web_settings: settings.web.clone(),
         })
     }
@@ -126,6 +132,20 @@ impl Context {
     #[must_use]
     pub fn with_web(mut self, transport: Arc<dyn WebTransport>) -> Self {
         self.web = Some(transport);
+        self
+    }
+
+    /// Sends Semantic Scholar's key with `paper_search` (T299).
+    #[must_use]
+    pub fn with_paper_key(mut self, key: String) -> Self {
+        self.paper_key = Some(key).filter(|k| !k.trim().is_empty());
+        self
+    }
+
+    /// Renders pages built by scripts through `renderer` (T299).
+    #[must_use]
+    pub fn with_renderer(mut self, renderer: Arc<dyn PageRenderer>) -> Self {
+        self.renderer = Some(renderer);
         self
     }
 

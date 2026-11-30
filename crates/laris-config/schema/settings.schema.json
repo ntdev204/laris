@@ -417,6 +417,26 @@
       },
       "type": "object"
     },
+    "PaperSource": {
+      "description": "Where `paper_search` looks first.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Semantic Scholar when its key is set, else the works API; the works API also answers when Semantic Scholar\nfails.",
+          "type": "string"
+        },
+        {
+          "const": "semantic_scholar",
+          "description": "Semantic Scholar only (with or without a key; without one it is slow and often busy).",
+          "type": "string"
+        },
+        {
+          "const": "openalex",
+          "description": "The works API (OpenAlex) only.",
+          "type": "string"
+        }
+      ]
+    },
     "PermissionMode": {
       "description": "Permission mode.",
       "oneOf": [
@@ -1066,6 +1086,23 @@
           "description": "Address of a scholarly works API with the OpenAlex interface (`search`, `per-page`, `filter`, `select`); no key\nis needed. Empty turns `paper_search` off.",
           "type": "string"
         },
+        "paperSource": {
+          "$ref": "#/$defs/PaperSource",
+          "default": "auto",
+          "description": "Where `paper_search` looks first: `auto` (Semantic Scholar when its key is set, else the works API above; the\nworks API also answers when Semantic Scholar fails), `semantic_scholar`, or `openalex`."
+        },
+        "renderMinChars": {
+          "default": 400,
+          "description": "Fewer characters of text than this in a page's HTML send it to the browser at `render_url`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "renderUrl": {
+          "default": "",
+          "description": "A browser that renders a page whose HTML holds almost no text (a page built by scripts): the address of a\nPlaywright MCP server over HTTP (`http://playwright:8931/mcp`). Empty renders nothing. Server only.",
+          "type": "string"
+        },
         "respectRobots": {
           "default": true,
           "description": "Follow each site's `robots.txt` before a page is read.",
@@ -1079,6 +1116,11 @@
         "searchUrl": {
           "default": "",
           "description": "Address of the search API, a SearXNG instance (`/search`; the query is added as `q` with `format=json`). Empty\nleaves the encyclopedia and the works index as the only places `web_search` asks.",
+          "type": "string"
+        },
+        "semanticScholarUrl": {
+          "default": "https://api.semanticscholar.org/graph/v1/paper/search",
+          "description": "Semantic Scholar's paper search (`/graph/v1/paper/search`). Its key is never a setting: the server reads it\nfrom `LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE` (a Docker secret).",
           "type": "string"
         },
         "timeoutSeconds": {
@@ -1374,9 +1416,13 @@
         "maxRedirects": 5,
         "maxResults": 8,
         "paperSearchUrl": "https://api.openalex.org/works",
+        "paperSource": "auto",
+        "renderMinChars": 400,
+        "renderUrl": "",
         "respectRobots": true,
         "robotsAgent": "laris",
         "searchUrl": "",
+        "semanticScholarUrl": "https://api.semanticscholar.org/graph/v1/paper/search",
         "timeoutSeconds": 20,
         "userAgent": "laris/1.7.1"
       },

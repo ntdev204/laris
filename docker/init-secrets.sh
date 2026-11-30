@@ -20,3 +20,11 @@ if [ ! -e "$dir/database_url" ]; then
 else
     echo "keep    database_url"
 fi
+# Semantic Scholar's API key for paper_search (T299): empty until the owner writes the key into it; empty means
+# OpenAlex alone
+if [ ! -e "$dir/semantic_scholar_key" ]; then
+    (umask 022; : > "$dir/semantic_scholar_key")
+    echo "created semantic_scholar_key (empty: write the key into it)"
+else
+    echo "keep    semantic_scholar_key"
+fi

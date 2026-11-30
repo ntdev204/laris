@@ -1,5 +1,6 @@
 # Server tools (T273, T298): the server searches the works index and the web and reads papers for every client, as
-# Claude's server tools (web_search, web_fetch, code_execution, advisor) run on the platform. On top of compose.yaml and compose.chat.yaml; docker/laris.sh
+# Claude's server tools (web_search, web_fetch, code_execution, advisor) run on the platform. Papers come from
+# Semantic Scholar (with its key) or OpenAlex; pages built by scripts are read through a Playwright browser. On top of compose.yaml and compose.chat.yaml; docker/laris.sh
 # adds it when LARIS_SERVER_TOOLS=true (docker/laris.env).
 # Only the server gets a route out (network `egress`); the model and PostgreSQL stay on `internal`, which has none.
 # Every address the server fetches must resolve to a public one: this machine, the Docker networks and private
@@ -23,8 +24,39 @@ services:
       LARIS_SERVER__CODE_EXECUTION: ${LARIS_CODE_EXECUTION:-false}
       LARIS_SERVER__ADVISOR: ${LARIS_ADVISOR:-false}
       LARIS_SERVER__ADVISOR_MAX_CALLS: ${LARIS_ADVISOR_MAX_CALLS:-3}
-    networks: [internal, egress]
-    depends_on: [searxng]
+      # paper_search asks Semantic Scholar first when its key is in docker/secrets/semantic_scholar_key (T299; an
+      # empty file: OpenAlex alone)
+      LARIS_SERVER__WEB_PAPER_SOURCE: ${LARIS_PAPER_SOURCE:-auto}
+      LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE: /run/secrets/semantic_scholar_key
+      # a page built by scripts is read through the Playwright browser below (T299)
+      LARIS_SERVER__WEB_RENDER_URL: http://playwright:8931/mcp
+      LARIS_SERVER__WEB_RENDER_MIN_CHARS: ${LARIS_WEB_RENDER_MIN_CHARS:-400}
+    secrets: [database_url, master_secret, semantic_scholar_key]
+    networks: [internal, egress, render]
+    depends_on: [searxng, playwright]
+
+  playwright:
+    # Playwright MCP over HTTP (T299), pinned. The browser says who it is and keeps nothing between pages
+    # (--isolated); only the server reaches it (network `render`), and it reaches the Internet through `egress`.
+    # The server checks each address before and after the browser opens it.
+    image: mcr.microsoft.com/playwright/mcp:v0.0.85
+    command:
+      - --headless
+      - --browser=chromium
+      - --no-sandbox
+      - --port=8931
+      - --host=0.0.0.0
+      - --allowed-hosts=playwright:8931
+      - --isolated
+      - --image-responses=omit
+      - --output-dir=/tmp/playwright-mcp
+      - --user-agent=laris (+${LARIS_WEB_CONTACT:-no contact given})
+    networks: [render, egress]
+    # no capabilities, no privilege gain; the file system stays writable because Chromium does not start on a
+    # read-only one (tried 2026-11-30)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 
   searxng:
     # the owner pins a dated tag here (LARIS_SEARXNG_IMAGE) before a release, as with every image
@@ -42,3 +74,9 @@ services:
 
 networks:
   egress: {}
+  render:
+    internal: true            # the server and the browser alone
+
+secrets:
+  semantic_scholar_key:
+    file: ./secrets/semantic_scholar_key

@@ -160,7 +160,18 @@ impl WebClient {
 
     /// `GET url`, following redirects by hand. `accept` is the `Accept` header.
     pub async fn get(&self, url: &str, accept: &str) -> Result<WebPage, WebError> {
-        match tokio::time::timeout(self.options.timeout, self.walk(url, accept)).await {
+        self.get_with(url, accept, &[]).await
+    }
+
+    /// `GET url` with extra headers (an API key). They go to the first host only: a redirect to another host drops
+    /// them, so a key never leaves the service it belongs to.
+    pub async fn get_with(
+        &self,
+        url: &str,
+        accept: &str,
+        headers: &[(String, String)],
+    ) -> Result<WebPage, WebError> {
+        match tokio::time::timeout(self.options.timeout, self.walk(url, accept, headers)).await {
             Ok(result) => result,
             Err(_) => Err(WebError::new("timeout", "the request took too long")),
         }
@@ -181,13 +192,25 @@ impl WebClient {
         check_url(text)
     }
 
-    async fn walk(&self, start: &str, accept: &str) -> Result<WebPage, WebError> {
+    async fn walk(
+        &self,
+        start: &str,
+        accept: &str,
+        headers: &[(String, String)],
+    ) -> Result<WebPage, WebError> {
         let mut url = self.check(start)?;
+        let home = url.host_str().map(str::to_owned);
         for _ in 0..=self.options.max_redirects {
-            let mut response = self
+            let mut request = self
                 .client
                 .get(url.clone())
-                .header(reqwest::header::ACCEPT, accept)
+                .header(reqwest::header::ACCEPT, accept);
+            if url.host_str().map(str::to_owned) == home {
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+            }
+            let mut response = request
                 .send()
                 .await
                 .map_err(|e| WebError::new("request_failed", describe(&e)))?;

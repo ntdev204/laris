@@ -324,6 +324,17 @@ pub struct Web {
     /// Address of a scholarly works API with the OpenAlex interface (`search`, `per-page`, `filter`, `select`); no key
     /// is needed. Empty turns `paper_search` off.
     pub paper_search_url: String,
+    /// Where `paper_search` looks first: `auto` (Semantic Scholar when its key is set, else the works API above; the
+    /// works API also answers when Semantic Scholar fails), `semantic_scholar`, or `openalex`.
+    pub paper_source: PaperSource,
+    /// Semantic Scholar's paper search (`/graph/v1/paper/search`). Its key is never a setting: the server reads it
+    /// from `LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE` (a Docker secret).
+    pub semantic_scholar_url: String,
+    /// A browser that renders a page whose HTML holds almost no text (a page built by scripts): the address of a
+    /// Playwright MCP server over HTTP (`http://playwright:8931/mcp`). Empty renders nothing. Server only.
+    pub render_url: String,
+    /// Fewer characters of text than this in a page's HTML send it to the browser at `render_url`.
+    pub render_min_chars: u32,
     /// Seconds one request may take, redirects included.
     #[schemars(extend("minimum" = 1))]
     pub timeout_seconds: u64,
@@ -354,6 +365,19 @@ pub struct Web {
     pub blocked_domains: Vec<String>,
 }
 
+/// Where `paper_search` looks first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaperSource {
+    /// Semantic Scholar when its key is set, else the works API; the works API also answers when Semantic Scholar
+    /// fails.
+    Auto,
+    /// Semantic Scholar only (with or without a key; without one it is slow and often busy).
+    SemanticScholar,
+    /// The works API (OpenAlex) only.
+    Openalex,
+}
+
 impl Web {
     /// The `User-Agent` with the contact: `laris/1.7.1 (+https://example.org/bot)`.
     pub fn agent(&self) -> String {
@@ -372,6 +396,11 @@ impl Default for Web {
             search_url: String::new(),
             fallback_search_url: "https://en.wikipedia.org/w/api.php".to_owned(),
             paper_search_url: "https://api.openalex.org/works".to_owned(),
+            paper_source: PaperSource::Auto,
+            semantic_scholar_url: "https://api.semanticscholar.org/graph/v1/paper/search"
+                .to_owned(),
+            render_url: String::new(),
+            render_min_chars: 400,
             timeout_seconds: 20,
             max_bytes: 2 * 1024 * 1024,
             max_redirects: 5,

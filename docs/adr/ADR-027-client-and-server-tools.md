@@ -3,7 +3,7 @@ document_id: "DOC-ADR-027"
 title: "ADR-027: Client tools and server tools"
 document_type: "adr"
 status: "ACCEPTED"
-version: "0.1.0"
+version: "0.2.0"
 created_at: "2026-11-30"
 updated_at: "2026-11-30"
 owner: "LARIS Architecture Team"
@@ -16,7 +16,7 @@ related_documents:
 decision_references:
   - "ADR-021"
   - "ADR-025"
-change_summary: "Accepted by the owner 2026-11-30 (task T298): tools split into client tools and server tools after Claude's tool reference; names, browser, search, polite fetch, code execution and advisor."
+change_summary: "Accepted by the owner 2026-11-30 (task T298): tools split into client tools and server tools after Claude's tool reference; names, browser, search, polite fetch, code execution and advisor. A1 (T299): Semantic Scholar for paper_search, Playwright for pages built by scripts."
 ---
 
 # ADR-027: Client tools and server tools
@@ -61,6 +61,13 @@ named like a server tool is dropped. The old names are gone (generation 2 keeps 
 - Browser: an MCP server (for example Playwright MCP) mapped onto `browser_*`, no new crate.
 - Search: SearXNG run by the deployment, plus OpenAlex.
 - Advisor: the served ResearchLLM in reasoning mode, not a second model.
+
+## 4a. Amendment A1 (T299, 2026-11-30, owner: "dùng thêm playwright, tìm báo có thể dùng semantic scholar api")
+- `paper_search` asks Semantic Scholar first when the server holds its API key (a Docker secret, sent only to that
+  host as `x-api-key`, never to the model), waits out a busy answer, and falls back to OpenAlex, saying so.
+- `web_fetch` sends a page whose HTML holds almost no text to a Playwright browser (Playwright MCP 0.0.85 over HTTP,
+  its own container, honest `User-Agent`, isolated profile, no capabilities). Only a page that answered is rendered;
+  the server checks the address before and after. The terminal's `browser_*` tools use the same Playwright MCP.
 
 ## 5. Consequences
 - The terminal no longer fetches pages itself; it uses the server's tools.
