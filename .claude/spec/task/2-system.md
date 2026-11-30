@@ -2384,3 +2384,18 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   ... autocompact ... số lần tìm và đọc không được giới hạn"). The files are made in the answer and kept with the chat
   in the browser; the server keeps nothing. Each paper costs two model calls (record and summary). Scanned PDFs are
   still read only by the terminal client's OCR (T261).
+
+### T296 — An answer never ends empty at the step limit
+- Requirements: SR-C7
+- Depends: T295
+- Deliverables:
+  - Server (`policy/gateway.rs`): `Run::gap_calls` counts the analyses, which earn their step like a search;
+    `Run::answer_due`: at the step limit the tools are dropped and the model is asked once more for the final answer
+    (the note is appended to the last tool result, or a user line); only a second overrun ends with a bare `stop`
+  - Tests: `loads_are_limited_and_the_answer_always_ends` checks the last request has no tools and carries the note;
+    `brain_calls_are_limited_and_the_answer_always_ends` allows the extra step
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`
+- Status: done
+- Note: 2026-11-30. Found in the T295 demo: 1 attachment, 19 searches and fetches, 9 papers summarised, two analyses;
+  the second analysis took a step that was never earned, and the answer ended with no text ("Máy chủ chưa trả về nội
+  dung phản hồi").

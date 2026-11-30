@@ -1463,9 +1463,14 @@ async fn loads_are_limited_and_the_answer_always_ends() {
     let got = ask(&gw, json!({})).await;
     assert_eq!(got.finish.as_deref(), Some("stop"));
     assert!(
-        seen.lock().unwrap().len() <= 5,
-        "at most max_loads + 2 model calls"
+        seen.lock().unwrap().len() <= 6,
+        "at most max_loads + 2 model calls, then one without tools"
     );
+    // T296: at the limit the model is asked once more, without tools, for the answer from what it has
+    let last = seen.lock().unwrap().last().unwrap().clone();
+    assert!(last.tools.is_empty(), "the last step offers no tool");
+    assert!(last.messages.iter().any(|m| matches!(&m.content,
+        Some(laris_protocol::chat::Content::Text(t)) if t.contains("No more tool calls are possible"))));
     let tool_results: Vec<String> = seen
         .lock()
         .unwrap()
@@ -1890,9 +1895,9 @@ async fn brain_calls_are_limited_and_the_answer_always_ends() {
     let (gw, seen, _) = stepped(scripts);
     let got = ask(&gw, json!({})).await;
     assert_eq!(got.finish.as_deref(), Some("stop"));
-    // 6 brain calls and the skill allowance, plus the first step, bound the model calls
+    // 6 brain calls and the skill allowance, plus the first step and the last one without tools (T296)
     assert!(
-        seen.lock().unwrap().len() <= 6 + 3 + 2,
+        seen.lock().unwrap().len() <= 6 + 3 + 2 + 1,
         "{}",
         seen.lock().unwrap().len()
     );
