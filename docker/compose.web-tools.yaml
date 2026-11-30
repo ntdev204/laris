@@ -1,5 +1,5 @@
-# Server tools (T273): the server searches the works index and the web and reads papers for the web client, as
-# Claude's web_search and web_fetch run on the platform. On top of compose.yaml and compose.chat.yaml; docker/laris.sh
+# Server tools (T273, T298): the server searches the works index and the web and reads papers for every client, as
+# Claude's server tools (web_search, web_fetch, code_execution, advisor) run on the platform. On top of compose.yaml and compose.chat.yaml; docker/laris.sh
 # adds it when LARIS_SERVER_TOOLS=true (docker/laris.env).
 # Only the server gets a route out (network `egress`); the model and PostgreSQL stay on `internal`, which has none.
 # Every address the server fetches must resolve to a public one: this machine, the Docker networks and private
@@ -13,7 +13,32 @@ services:
       LARIS_SERVER__SERVER_TOOLS_RESULT_CHARS: ${LARIS_SERVER_TOOLS_RESULT_CHARS:-4000}   # of one result, for the model
       # a step that reads a paper and extracts it takes one model call: longer than the default 120 s of silence
       LARIS_SERVER__STREAM_IDLE_MS: ${LARIS_STREAM_IDLE_MS:-300000}
+      # web_search asks the SearXNG below (T298), never a search engine's pages
+      LARIS_SERVER__WEB_SEARCH_URL: http://searxng:8080/search
+      # web_fetch says who it is and follows robots.txt; a site that refuses stays unread
+      LARIS_SERVER__WEB_CONTACT: ${LARIS_WEB_CONTACT:-}
+      LARIS_SERVER__WEB_HOST_INTERVAL_MS: ${LARIS_WEB_HOST_INTERVAL_MS:-1000}
+      LARIS_SERVER__WEB_BLOCKED_DOMAINS: ${LARIS_WEB_BLOCKED_DOMAINS:-}
+      # code_execution needs the sandbox helper on the server; the advisor is the served model, reasoning
+      LARIS_SERVER__CODE_EXECUTION: ${LARIS_CODE_EXECUTION:-false}
+      LARIS_SERVER__ADVISOR: ${LARIS_ADVISOR:-false}
+      LARIS_SERVER__ADVISOR_MAX_CALLS: ${LARIS_ADVISOR_MAX_CALLS:-3}
     networks: [internal, egress]
+    depends_on: [searxng]
+
+  searxng:
+    # the owner pins a dated tag here (LARIS_SEARXNG_IMAGE) before a release, as with every image
+    image: ${LARIS_SEARXNG_IMAGE:-searxng/searxng:latest}
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${LARIS_SEARXNG_SECRET:?set LARIS_SEARXNG_SECRET in docker/laris.env}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    # it searches the engines, so it needs a route out too; only the server reaches it
+    networks: [internal, egress]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    restart: unless-stopped
 
 networks:
   egress: {}

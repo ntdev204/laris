@@ -1,6 +1,6 @@
 //! Permission rules: `Tool` or `Tool(pattern)`, and whether one fits a call.
 //!
-//! The tool name is compared without regard to case (`Edit(src/**)` fits the `Edit` tool). The pattern is matched
+//! The tool name is compared without regard to case (`BASH(git *)` fits the `bash` tool). The pattern is matched
 //! against what the call acts on: the command of a shell tool, else the resolved path, else the first text argument.
 //!
 //! * A path is matched resolved (`..` and symbolic links followed), never as written: `src/../secret` is not inside
@@ -42,7 +42,8 @@ fn redirect_pattern() -> &'static Regex {
     REDIRECT.get_or_init(|| Regex::new(r"\$\(|`|<\(|>\(|[<>]|\n|\r").expect("a fixed pattern"))
 }
 
-/// `Edit(src/**)` is (`edit`, `src/**`); `Bash` is (`bash`, none); anything else is `None`.
+/// `str_replace_based_edit_tool(src/**)` is (`str_replace_based_edit_tool`, `src/**`); `Bash` is (`bash`, none);
+/// anything else is `None`.
 pub fn parse_rule(text: &str) -> Option<Rule> {
     let found = rule_shape().captures(text)?;
     Some(Rule {
@@ -59,13 +60,15 @@ enum Subject {
 }
 
 fn subject(arguments: &Map<String, Value>) -> Subject {
-    if let Some(command) = arguments.get("command").and_then(Value::as_str) {
-        return Subject::Command(command.trim().to_owned());
-    }
-    for key in ["path", "file_path"] {
+    // a path first: the text editor and the memory tool name their action in `command` (`view`, `create`) and what
+    // they act on in `path`; only a call with no path, `bash`, has a command line there (T298)
+    for key in ["path", "file_path", "old_path"] {
         if let Some(path) = arguments.get(key).and_then(Value::as_str) {
             return Subject::Path(path.to_owned());
         }
+    }
+    if let Some(command) = arguments.get("command").and_then(Value::as_str) {
+        return Subject::Command(command.trim().to_owned());
     }
     let first = arguments.values().find_map(Value::as_str);
     Subject::Text(first.unwrap_or_default().to_owned())
@@ -202,7 +205,8 @@ pub fn rule_matches(
         .is_none_or(|pattern| pattern_matches(&pattern, arguments, scope, any_part))
 }
 
-/// The rule an "always allow" answer would save for this call: `bash(git status:*)`, `write(src/a.rs)`, `search`.
+/// The rule an "always allow" answer would save for this call: `bash(git status:*)`,
+/// `str_replace_based_edit_tool(src/a.rs)`, `search`.
 pub fn suggest_rule(tool: &str, arguments: &Map<String, Value>) -> String {
     let name = tool.trim().to_lowercase();
     match subject(arguments) {

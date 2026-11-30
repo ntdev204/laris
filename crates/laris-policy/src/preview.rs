@@ -8,28 +8,31 @@ const MAX_LINES: usize = 80;
 /// Most lines compared; a longer file gets a summary instead of a diff.
 const MAX_COMPARED: usize = 2_000;
 
-/// The preview of a `Write` or `Edit` call; `None` for any other tool.
+/// The preview of a call that changes a file (T298): the text editor's and the memory tool's `create`,
+/// `str_replace` and `insert`; `None` for any other call.
 pub fn preview(tool: &str, arguments: &Map<String, Value>, scope: &Scope) -> Option<String> {
+    let tool = tool.to_lowercase();
+    if tool != laris_tools::names::TEXT_EDITOR && tool != laris_tools::names::MEMORY {
+        return None;
+    }
     let path = arguments.get("path").and_then(Value::as_str)?;
-    let shown = scope
-        .relative_to_root(&scope.locate(path)?)
+    let text = |key: &str| arguments.get(key).and_then(Value::as_str);
+    // a memory path (`/memories/...`) is shown as it is; a project path relative to the project
+    let located = (tool == laris_tools::names::TEXT_EDITOR)
+        .then(|| scope.locate(path))
+        .flatten();
+    let shown = located
+        .as_ref()
+        .and_then(|p| scope.relative_to_root(p))
         .unwrap_or_else(|| path.to_owned());
-    match tool.to_lowercase().as_str() {
-        "write" => {
-            let new = arguments.get("content").and_then(Value::as_str)?;
-            let old = scope
-                .locate(path)
-                .and_then(|p| std::fs::read_to_string(p).ok());
-            Some(match old {
-                Some(old) => diff(&shown, &old, new),
-                None => diff(&shown, "", new),
-            })
+    match text("command")? {
+        "create" => {
+            let new = text("file_text")?;
+            let old = located.and_then(|p| std::fs::read_to_string(p).ok());
+            Some(diff(&shown, old.as_deref().unwrap_or(""), new))
         }
-        "edit" => {
-            let old = arguments.get("old_string").and_then(Value::as_str)?;
-            let new = arguments.get("new_string").and_then(Value::as_str)?;
-            Some(diff(&shown, old, new))
-        }
+        "str_replace" => Some(diff(&shown, text("old_str")?, text("new_str")?)),
+        "insert" => Some(diff(&shown, "", text("insert_text")?)),
         _ => None,
     }
 }

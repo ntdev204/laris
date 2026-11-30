@@ -26,6 +26,7 @@ use laris_protocol::p1::{
     ToolList, ToolRequest, ToolResponse,
 };
 use laris_protocol::p2::{ChunkChoice, ChunkDelta, ChunkObject};
+use laris_tools::names::{ADVISOR, WEB_FETCH};
 use serde_json::Map;
 use sha2::Sha256;
 use std::collections::VecDeque;
@@ -60,6 +61,8 @@ pub struct Policy {
     pub(crate) harness: Option<laris_policy::HarnessConfig>,
     pub(crate) gap: Option<Arc<laris_gap::Settings>>,
     pub(crate) server_tools: Option<Arc<super::server_tools::ServerTools>>,
+    /// The advisor's instructions (`.laris/prompts/advisor.md`, T298).
+    pub(crate) advisor: Option<String>,
 }
 
 impl Policy {
@@ -96,7 +99,7 @@ impl Policy {
                 self.workflows.triggered_by(&latest)
             }
         };
-        workflow.is_some_and(|w| !tools.offered(Some(&w.allowed_tools), &[]).is_empty())
+        workflow.is_some_and(|w| !tools.offered(Some(&w.allowed_tools)).is_empty())
     }
 
     /// The research-gap policy of `.laris/gap.toml`, when the file exists (T272).
@@ -201,6 +204,47 @@ fn text_of(message: &ChatMessage) -> String {
             .join("\n"),
         None => String::new(),
     }
+}
+
+/// The conversation as the advisor reads it (T298): every message with its role, the tool calls and their results,
+/// the tools offered. Over `limit` characters, the start of the system prompt and the end of the rest are kept.
+fn transcript(request: &ChatRequest, limit: usize) -> String {
+    let mut parts = Vec::new();
+    let names: Vec<&str> = request
+        .tools
+        .iter()
+        .map(|t| t.function.name.as_str())
+        .collect();
+    if !names.is_empty() {
+        parts.push(format!("[tools offered]\n{}", names.join(", ")));
+    }
+    for m in &request.messages {
+        let role = match m.role {
+            Role::System => "system".to_owned(),
+            Role::User => "user".to_owned(),
+            Role::Assistant => "assistant".to_owned(),
+            Role::Tool => format!("result of {}", m.name.as_deref().unwrap_or("a tool")),
+        };
+        let mut text = text_of(m);
+        for call in &m.tool_calls {
+            text.push_str(&format!(
+                "\n(calls {} {})",
+                call.function.name, call.function.arguments
+            ));
+        }
+        parts.push(format!("[{role}]\n{}", text.trim()));
+    }
+    let whole = parts.join("\n\n");
+    let count = whole.chars().count();
+    if count <= limit {
+        return whole;
+    }
+    let head: String = whole.chars().take(limit / 4).collect();
+    let tail: String = whole.chars().skip(count - (limit - limit / 4)).collect();
+    format!(
+        "{head}\n\n[... {} characters left out ...]\n\n{tail}",
+        count - limit
+    )
 }
 
 fn system_message(text: String) -> ChatMessage {
@@ -339,8 +383,14 @@ impl PolicyGateway {
         let mut tools: Vec<_> = request
             .tools
             .into_iter()
-            // the server's own tool is the server's: a client cannot offer one under that name
-            .filter(|t| t.function.name != SKILL_TOOL && t.function.name != BRAIN_TOOL)
+            // the server's own tools are the server's: a client cannot offer one under their names (T298)
+            .filter(|t| {
+                let name = t.function.name.as_str();
+                name != SKILL_TOOL
+                    && name != BRAIN_TOOL
+                    && name != GAP_TOOL
+                    && !server_tools::SERVER_TOOLS.contains(&name)
+            })
             .filter(|t| {
                 workflow.is_none_or(|w| {
                     t.function.name == PLAN_TOOL || w.allowed_tools.contains(&t.function.name)
@@ -356,14 +406,16 @@ impl PolicyGateway {
         {
             tools.push(schema);
         }
-        // a client with no tools of its own (the web client): the server searches and reads for it, as Claude's
-        // server tools do; a client that brings tools keeps its own choice
+        // the server's tools, for every client, as Claude's server tools are (T298): the client runs its own tools,
+        // the server runs these inside the answer; the advisor only with its instructions
         let server_tools: Vec<_> = policy
             .server_tools
             .as_ref()
-            .filter(|_| client_tools.is_empty())
-            .map(|s| s.offered(workflow.map(|w| w.allowed_tools.as_slice()), &client_tools))
-            .unwrap_or_default();
+            .map(|s| s.offered(workflow.map(|w| w.allowed_tools.as_slice())))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.function.name != ADVISOR || policy.advisor.is_some())
+            .collect();
         let mut server_names: Vec<String> = server_tools
             .iter()
             .map(|t| t.function.name.clone())
@@ -810,6 +862,8 @@ struct Run {
     gap_analysis: Option<serde_json::Value>,
     /// Attached papers are read and summarised before the model's first step (T295).
     attachments: bool,
+    /// Advisor calls of this answer (T298).
+    advisor_calls: usize,
     usage: Option<Usage>,
     reasoning: String,
     model: String,
@@ -942,7 +996,12 @@ impl Run {
             self.server_done.insert(key, text.clone());
             return text;
         }
-        let mut outcome = tools.call(&call.name, &call.arguments).await;
+        if call.name == ADVISOR {
+            // advice is not cached: the conversation it reads has moved on
+            self.server_done.remove(&key);
+            return self.advise(&tools).await;
+        }
+        let mut outcome = tools.call(&call.name, &call.arguments, &self.id).await;
         self.library.note_years(&outcome.record);
         let mut text = outcome.text;
         if self
@@ -962,6 +1021,83 @@ impl Run {
         self.server_records.push(outcome.record);
         self.server_done.insert(key, text.clone());
         text
+    }
+
+    /// The advisor (T298), after Claude's advisor tool: the same model, in its reasoning mode and under the policy's
+    /// advisor instructions, reads the whole conversation and answers with a plan or a course correction. It runs
+    /// without tools; its reasoning is dropped and only the advice goes back to the model. The client gets a record.
+    async fn advise(&mut self, tools: &server_tools::ServerTools) -> String {
+        let settings = tools.advisor().clone();
+        let record = |ok: bool, error: &str| serde_json::json!({"name": ADVISOR, "input": "", "ok": ok, "error": error, "sources": []});
+        if self.advisor_calls >= settings.max_calls {
+            self.server_records.push(record(false, "max_uses_exceeded"));
+            return "Error: max_uses_exceeded. The advisor was asked as often as this answer allows; go on \
+                    without more advice."
+                .to_owned();
+        }
+        self.advisor_calls += 1;
+        let Some(instructions) = self.policy.advisor.clone() else {
+            return "Error: the advisor is off.".to_owned();
+        };
+        let conversation = transcript(&self.request, settings.transcript_chars);
+        let prompt = format!("{instructions}\n\n<conversation>\n{conversation}\n</conversation>");
+        let mut extra = Map::new();
+        extra.insert("max_tokens".into(), serde_json::json!(settings.max_tokens));
+        if settings.thinking {
+            extra.insert(
+                "chat_template_kwargs".into(),
+                serde_json::json!({"enable_thinking": true}),
+            );
+        }
+        let request = ChatRequest {
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: Some(Content::Text(prompt)),
+                tool_calls: Vec::new(),
+                tool_call_id: None,
+                name: None,
+                extra: Map::new(),
+            }],
+            tools: Vec::new(),
+            stream: true,
+            laris: LarisRequest::default(),
+            extra,
+        };
+        let mut advice = String::new();
+        let failed = match self.backend.chat(request).await {
+            Ok(mut stream) => {
+                let mut failed = None;
+                while let Some(item) = stream.next().await {
+                    match item {
+                        Ok(chunk) => {
+                            for c in chunk.choices {
+                                if let Some(t) = c.delta.content {
+                                    advice.push_str(&t);
+                                }
+                            }
+                        }
+                        Err(f) => {
+                            failed = Some(f.message);
+                            break;
+                        }
+                    }
+                }
+                failed
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        let advice = crate::gap::strip_think(&advice);
+        match failed {
+            None if !advice.is_empty() => {
+                self.server_records.push(record(true, ""));
+                format!("Advice:\n{advice}")
+            }
+            other => {
+                let why = other.unwrap_or_else(|| "no advice came back".to_owned());
+                self.server_records.push(record(false, &why));
+                format!("Error: advisor_unavailable ({why}). Go on without advice.")
+            }
+        }
     }
 
     /// Reads paper `id` for the analysis and the user (T295): its record, then its summary from the abstract,
@@ -1381,7 +1517,7 @@ impl Run {
             .prepared
             .server_tools
             .iter()
-            .any(|t| t == "WebFetch");
+            .any(|t| t == WEB_FETCH);
         let same = self
             .policy
             .server_tools
@@ -1395,11 +1531,11 @@ impl Run {
         true
     }
 
-    /// Reads one paper a search found and the model did not fetch, as a WebFetch of its address (T297).
+    /// Reads one paper a search found and the model did not fetch, as a web_fetch of its address (T297).
     async fn read_found(&mut self, url: &str) {
         let call = Call {
             id: None,
-            name: "WebFetch".to_owned(),
+            name: WEB_FETCH.to_owned(),
             arguments: serde_json::json!({ "url": url }).to_string(),
         };
         self.server_call(&call).await;
@@ -1456,6 +1592,10 @@ impl Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
+        // the folder `code_execution` kept for this answer
+        if let Some(tools) = &self.policy.server_tools {
+            tools.forget(&self.id);
+        }
         // written whether the answer ended, failed or the client left
         self.absorb();
         if self.reasoning.is_empty() && self.consulted.titles().is_empty() {
@@ -1513,6 +1653,7 @@ fn filtered(
         gap_report: None,
         gap_analysis: None,
         attachments: false,
+        advisor_calls: 0,
         usage: None,
         reasoning: String::new(),
         model: String::new(),

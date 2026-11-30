@@ -409,7 +409,7 @@ fn rig(name: &str) -> Rig {
         .with_checkpoints(base.join("checkpoints"))
         .with_knowledge(Knowledge { vault, store });
     Rig {
-        registry: Registry::with_local_tools(ctx),
+        registry: Registry::client(ctx),
         project,
     }
 }
@@ -441,7 +441,7 @@ fn the_tools_exist_only_when_there_is_a_vault_and_a_database() {
     let base = temp_dir("no-knowledge");
     std::fs::create_dir_all(base.join("project")).unwrap();
     let ctx = Context::new(&base.join("project"), &Settings::default()).unwrap();
-    let mut registry = Registry::with_local_tools(ctx);
+    let mut registry = Registry::client(ctx);
     let r = registry.call("search_corpus", &args(json!({"query": "x"})));
     assert_eq!(r["error"]["code"], "unknown_tool");
     let mut with = rig("with-knowledge");

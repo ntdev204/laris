@@ -280,11 +280,78 @@ impl PolicyConfig {
                 v.clone_into(slot);
             }
         }
+        for (name, slot) in [
+            ("LARIS_SERVER__WEB_CONTACT", &mut web.contact),
+            ("LARIS_SERVER__WEB_ROBOTS_AGENT", &mut web.robots_agent),
+        ] {
+            if let Some(v) = get(name) {
+                v.clone_into(slot);
+            }
+        }
+        if let Some(b) = flag("LARIS_SERVER__WEB_RESPECT_ROBOTS")? {
+            web.respect_robots = b;
+        }
+        if let Some(n) = number("LARIS_SERVER__WEB_HOST_INTERVAL_MS", 0)? {
+            web.host_interval_ms = n as u64;
+        }
+        if let Some(n) = number("LARIS_SERVER__WEB_CACHE_SECONDS", 0)? {
+            web.cache_seconds = n as u64;
+        }
+        if let Some(n) = number("LARIS_SERVER__WEB_CACHE_ENTRIES", 1)? {
+            web.cache_entries = u32::try_from(n).unwrap_or(u32::MAX);
+        }
+        if let Some(list) = get("LARIS_SERVER__WEB_BLOCKED_DOMAINS") {
+            web.blocked_domains = list
+                .split(',')
+                .map(|d| d.trim().to_owned())
+                .filter(|d| !d.is_empty())
+                .collect();
+        }
         if let Some(n) = number("LARIS_SERVER__WEB_TIMEOUT_SECONDS", 1)? {
             web.timeout_seconds = n as u64;
         }
         if let Some(n) = number("LARIS_SERVER__WEB_MAX_BYTES", 1024)? {
             web.max_bytes = n as u64;
+        }
+        let code = &mut cfg.server_tools.code;
+        if let Some(b) = flag("LARIS_SERVER__CODE_EXECUTION")? {
+            code.enabled = b;
+        }
+        if let Some(n) = number("LARIS_SERVER__CODE_EXECUTION_TIMEOUT_SECONDS", 1)? {
+            code.timeout_seconds = n as f64;
+        }
+        if let Some(n) = number("LARIS_SERVER__CODE_EXECUTION_OUTPUT_CHARS", 100)? {
+            code.output_chars = u32::try_from(n).unwrap_or(u32::MAX);
+        }
+        if let Some(v) = get("LARIS_SERVER__CODE_EXECUTION_PYTHON") {
+            v.clone_into(&mut code.python);
+        }
+        if let Some(v) = get("LARIS_SANDBOX_HELPER") {
+            code.sandbox_helper = Some(PathBuf::from(v));
+        }
+        let advisor = &mut cfg.server_tools.advisor;
+        if let Some(b) = flag("LARIS_SERVER__ADVISOR")? {
+            advisor.enabled = b;
+        }
+        if let Some(b) = flag("LARIS_SERVER__ADVISOR_THINKING")? {
+            advisor.thinking = b;
+        }
+        for (name, slot, min) in [
+            ("LARIS_SERVER__ADVISOR_MAX_CALLS", &mut advisor.max_calls, 0),
+            (
+                "LARIS_SERVER__ADVISOR_MAX_TOKENS",
+                &mut advisor.max_tokens,
+                256,
+            ),
+            (
+                "LARIS_SERVER__ADVISOR_TRANSCRIPT_CHARS",
+                &mut advisor.transcript_chars,
+                1_000,
+            ),
+        ] {
+            if let Some(n) = number(name, min)? {
+                *slot = n;
+            }
         }
         if let Some(text) = get("LARIS_SERVER__THINK_TAGS") {
             cfg.think_tags = serde_json::from_str::<Vec<(String, String)>>(text).map_err(|_| {
@@ -367,8 +434,14 @@ impl Policy {
         let server_tools = server_tools::ServerTools::new(config.server_tools.clone())
             .map_err(PolicyError::Pipeline)?
             .map(Arc::new);
+        // the advisor's own instructions (T298); without them the advisor is not offered
+        let advisor = match snapshot.text(integrity::ADVISOR_FILE) {
+            Some(text) => Some(text?.trim().to_owned()).filter(|t| !t.is_empty()),
+            None => None,
+        };
         Ok(Self {
             server_tools,
+            advisor,
             composer,
             workflows,
             skills,

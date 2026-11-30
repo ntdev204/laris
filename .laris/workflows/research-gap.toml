@@ -1,8 +1,8 @@
 name = "research-gap"
-version = "1.7.0"
+version = "1.8.0"
 description = "From PDFs, a folder of PDFs or keywords: read the papers, build what they know, and propose research gaps with evidence."
 triggers = ["find research gaps", "research gap", "khoảng trống nghiên cứu", "tìm gap"]
-allowed_tools = ["PaperSearch", "WebSearch", "WebFetch", "analyze_research_gaps", "Glob", "Read", "ingest_document", "search_corpus", "Write", "update_plan"]
+allowed_tools = ["paper_search", "web_search", "web_fetch", "advisor", "analyze_research_gaps", "glob", "str_replace_based_edit_tool", "ingest_document", "search_corpus", "update_plan"]
 max_steps = 0
 require_citations = true
 approval = "ask"
@@ -14,11 +14,11 @@ id = "collect"
 goal = "Get the papers and give each one an id: P1, P2, ... with its title and where it came from."
 instructions = """
 Use only the tools you are given. In the web chat there is no folder: the server searches and reads for you, and
-files the user attached are already registered as P1, P2, .... Otherwise use Glob for a folder and ingest_document for each PDF (it reads scans by OCR; note `read_by`). Its `cite_as` is the
-name to cite and `origin` is the file. For keywords, call PaperSearch with two or three different queries, one after
-the other; its `abstract` is the paper's abstract. Then WebFetch the `pdf_url` of the most relevant papers (a PDF is read
+files the user attached are already registered as P1, P2, .... Otherwise use glob for a folder and ingest_document for each PDF (it reads scans by OCR; note `read_by`). Its `cite_as` is the
+name to cite and `origin` is the file. For keywords, call paper_search with two or three different queries, one after
+the other; its `abstract` is the paper's abstract. Then web_fetch the `pdf_url` of the most relevant papers (a PDF is read
 as text); that address is the origin. When it is refused, try its `other_pdf_urls`; when none can be read, use the
-abstract from PaperSearch and say so. There is no limit on the number of papers: read every relevant paper the
+abstract from paper_search and say so. There is no limit on the number of papers: read every relevant paper the
 searches return that can be read, and search again with new queries (synonyms, sub-topics, the methods and datasets
 the papers name) as long as they bring relevant papers not yet read; go on to the next phase only when a new search
 brings no relevant paper that is not read yet. Call one tool at a time and read its result before the next call. Fetch only an
@@ -32,7 +32,7 @@ exit = "A paper register (id, title, origin) of papers actually read, and a list
 id = "extract"
 goal = "For each paper id read its abstract, introduction, methods, results, limitations and future work, and record them under that id."
 instructions = """
-When analyze_research_gaps is offered, do not extract by hand: every paper you WebFetch is registered (its result
+When analyze_research_gaps is offered, do not extract by hand: every paper you web_fetch is registered (its result
 says "Registered as Pn"), extracted and summarised by the server from its abstract, introduction, results, limitations
 and future work. The result is the summary file Pn.md, not the paper's text: rely on the summary and go on to the next
 paper. Files the user attached are read the same way before you start; their summaries stand in their place. Once the collection is done (every relevant paper found is read), call analyze_research_gaps

@@ -83,7 +83,7 @@ fn the_context_of_the_hook_specific_form_is_read_too() {
 #[test]
 fn exit_code_2_blocks_with_what_the_hook_wrote_on_standard_error() {
     let (_, runner) = with_hooks("exit2", one("PreToolUse", "echo 'not here' >&2; exit 2", 5));
-    let out = runner.run("PreToolUse", &Map::new(), "Bash");
+    let out = runner.run("PreToolUse", &Map::new(), "bash");
     assert!(out.blocked);
     assert_eq!(out.reason, "not here");
 }
@@ -98,13 +98,13 @@ fn a_json_decision_blocks() {
             5,
         ),
     );
-    let out = runner.run("PreToolUse", &Map::new(), "Write");
+    let out = runner.run("PreToolUse", &Map::new(), "str_replace_based_edit_tool");
     assert!(out.blocked && out.reason == "frozen");
     let (_, bare) = with_hooks(
         "again",
         one("PreToolUse", "echo '{\"decision\": \"block\"}'", 5),
     );
-    let out = bare.run("PreToolUse", &Map::new(), "Write");
+    let out = bare.run("PreToolUse", &Map::new(), "str_replace_based_edit_tool");
     assert!(out.blocked && out.reason == "blocked by a hook");
 }
 
@@ -113,16 +113,16 @@ fn the_matcher_selects_tools_and_the_first_block_ends_the_run() {
     let (rig, runner) = with_hooks(
         "matcher",
         json!({"PreToolUse": [
-            {"matcher": "Bash|Write", "hooks": [
+            {"matcher": "bash|str_replace_based_edit_tool", "hooks": [
                 {"type": "command", "command": "touch first; exit 2"},
                 {"type": "command", "command": "touch second"}]},
             {"matcher": "", "hooks": [{"type": "command", "command": "touch third"}]}]}),
     );
-    let read = runner.run("PreToolUse", &Map::new(), "Read");
+    let read = runner.run("PreToolUse", &Map::new(), "glob");
     assert!(!read.blocked);
     assert!(
         !exists(&rig.project.join("first")),
-        "the matcher did not fit Read"
+        "the matcher did not fit glob"
     );
     assert!(
         exists(&rig.project.join("third")),
@@ -139,12 +139,12 @@ fn the_matcher_selects_tools_and_the_first_block_ends_the_run() {
 fn a_matcher_is_the_whole_name_not_a_part_of_it() {
     let (rig, runner) = with_hooks(
         "matcher-whole",
-        json!({"PreToolUse": [{"matcher": "Write", "hooks": [
+        json!({"PreToolUse": [{"matcher": "str_replace_based_edit_tool", "hooks": [
             {"type": "command", "command": "touch ran"}]}]}),
     );
     runner.run("PreToolUse", &Map::new(), "WriteAll");
     assert!(!exists(&rig.project.join("ran")));
-    runner.run("PreToolUse", &Map::new(), "Write");
+    runner.run("PreToolUse", &Map::new(), "str_replace_based_edit_tool");
     assert!(exists(&rig.project.join("ran")));
 }
 
@@ -195,7 +195,7 @@ fn failures_and_malformed_output_warn_but_never_block() {
 #[test]
 fn warnings_and_blocks_are_kept_for_the_front_end() {
     let (_, runner) = with_hooks("notices", one("PreToolUse", "echo 'no' >&2; exit 2", 5));
-    runner.run("PreToolUse", &Map::new(), "Bash");
+    runner.run("PreToolUse", &Map::new(), "bash");
     let notices = runner.drain();
     assert!(
         notices
@@ -217,7 +217,7 @@ fn output_that_is_not_utf8_is_a_warning_not_a_crash() {
         "again",
         one("PreToolUse", "printf '\\xff\\xfe no' >&2; exit 2", 5),
     );
-    let out = runner.run("PreToolUse", &Map::new(), "Bash");
+    let out = runner.run("PreToolUse", &Map::new(), "bash");
     assert!(out.blocked && out.reason.contains("no"));
 }
 
@@ -247,7 +247,7 @@ fn a_flood_of_output_is_cut_and_does_not_stall() {
             20,
         ),
     );
-    let out = runner.run("PreToolUse", &Map::new(), "Bash");
+    let out = runner.run("PreToolUse", &Map::new(), "bash");
     assert!(out.blocked && out.reason.chars().count() <= OUTPUT_CAP);
 }
 
@@ -302,7 +302,7 @@ fn control_characters_cannot_reach_the_terminal() {
             5,
         ),
     );
-    let out = runner.run("PreToolUse", &Map::new(), "Bash");
+    let out = runner.run("PreToolUse", &Map::new(), "bash");
     assert_eq!(out.reason, "]0;pwnedbad");
 }
 

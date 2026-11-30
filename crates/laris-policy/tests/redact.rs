@@ -126,15 +126,18 @@ fn a_secret_in_tool_output_never_reaches_the_loop() {
     rig.write_file("notes.txt", &format!("deploy with {GITHUB}\nplain line\n"));
     let ctx = Context::new(&rig.project, &Settings::default()).expect("context");
     let shield = Arc::new(Shield::new(Arc::new(Redactor::standard())));
-    let mut runner = ShieldedRunner::new(Registry::with_local_tools(ctx), shield);
+    let mut runner = ShieldedRunner::new(Registry::client(ctx), shield);
 
-    let read = runner.run("Read", &args(json!({"path": "notes.txt"})));
+    let read = runner.run(
+        "str_replace_based_edit_tool",
+        &args(json!({"command": "view", "path": "notes.txt"})),
+    );
     let text = read.to_string();
     assert!(!text.contains(GITHUB), "{text}");
     assert!(text.contains(MASK) && text.contains("plain line"));
 
     let bash = runner.run(
-        "Bash",
+        "bash",
         &args(json!({"command": format!("echo {AWS} && echo API_KEY=zzzzzz999999")})),
     );
     let text = bash.to_string();
@@ -144,8 +147,8 @@ fn a_secret_in_tool_output_never_reaches_the_loop() {
     );
     // a typed error is finished too
     let error = runner.run(
-        "Read",
-        &args(json!({"path": format!("missing-{GITHUB}.txt")})),
+        "str_replace_based_edit_tool",
+        &args(json!({"command": "view", "path": format!("missing-{GITHUB}.txt")})),
     );
     assert!(!error.to_string().contains(GITHUB));
 }
@@ -157,10 +160,10 @@ fn what_tools_persist_is_redacted() {
     let ctx = Context::new(&rig.project, &Settings::default())
         .expect("context")
         .with_redactor(redactor.for_tools());
-    let mut registry = Registry::with_local_tools(ctx);
+    let mut registry = Registry::client(ctx);
     let wrote = registry.call(
-        "Write",
-        &args(json!({"path": "out.txt", "content": format!("key {AWS}\n")})),
+        "str_replace_based_edit_tool",
+        &args(json!({"command": "create", "path": "out.txt", "file_text": format!("key {AWS}\n")})),
     );
     assert!(wrote.get("error").is_none(), "{wrote}");
     let saved = rig.read("out.txt");
@@ -186,7 +189,7 @@ fn the_conversation_is_redacted_before_it_leaves() {
         id: Some("c1".to_owned()),
         kind: Default::default(),
         function: ToolCallFunction {
-            name: "Bash".to_owned(),
+            name: "bash".to_owned(),
             arguments: format!(r#"{{"command":"curl -H 'Authorization: Bearer {OPENAI}x' host"}}"#),
             extra: Default::default(),
         },

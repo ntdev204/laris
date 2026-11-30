@@ -28,7 +28,7 @@ struct Setup {
 fn setup(name: &str, permissions: Permissions) -> Setup {
     let rig = rig(name);
     let ctx = Context::new(&rig.project, &Settings::default()).expect("context");
-    let registry = Registry::with_local_tools(ctx);
+    let registry = Registry::client(ctx);
     let engine = Arc::new(rig.engine_with(permissions, false));
     Setup {
         rig,
@@ -65,9 +65,12 @@ fn a_denied_path_is_never_written_however_it_is_spelled() {
     let mut s = setup(
         "denied-path",
         permissions(
-            &["Write", "Edit"],
+            &["str_replace_based_edit_tool", "str_replace_based_edit_tool"],
             &[],
-            &["Write(secret/**)", "Edit(secret/**)"],
+            &[
+                "str_replace_based_edit_tool(secret/**)",
+                "str_replace_based_edit_tool(secret/**)",
+            ],
         ),
     );
     s.rig.write_file("secret/old.txt", "keep\n");
@@ -88,7 +91,11 @@ fn a_denied_path_is_never_written_however_it_is_spelled() {
         "src/alias/new.txt",
     ];
     for path in spellings {
-        let result = s.through(&gate, "Write", json!({"path": path, "content": "x"}));
+        let result = s.through(
+            &gate,
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": path, "file_text": "x"}),
+        );
         if cfg!(not(unix)) && path.contains("alias") {
             continue;
         }
@@ -96,8 +103,8 @@ fn a_denied_path_is_never_written_however_it_is_spelled() {
     }
     let edit = s.through(
         &gate,
-        "Edit",
-        json!({"path": "src/alias/old.txt", "old_string": "keep", "new_string": "lost"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "str_replace", "path": "src/alias/old.txt", "old_str": "keep", "new_str": "lost"}),
     );
     assert_eq!(code(&edit), "permission_denied");
     assert!(!exists(&s.rig.project.join("secret/new.txt")));
@@ -117,18 +124,25 @@ fn a_denied_path_is_never_written_however_it_is_spelled() {
     // outside the rule the same allow works
     let ok = s.through(
         &gate,
-        "Write",
-        json!({"path": "src/fine.txt", "content": "x"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "src/fine.txt", "file_text": "x"}),
     );
     assert!(ok.get("error").is_none(), "{ok}");
 }
 
 #[test]
 fn deny_beats_an_approval_that_would_have_said_yes() {
-    let mut s = setup("deny-vs-yes", permissions(&[], &[], &["Write(secret/**)"]));
+    let mut s = setup(
+        "deny-vs-yes",
+        permissions(&[], &[], &["str_replace_based_edit_tool(secret/**)"]),
+    );
     let yes = Scripted::new(vec![Answer::Once; 5]);
     let gate = s.gate(yes.clone());
-    let result = s.through(&gate, "Write", json!({"path": "secret/k", "content": "x"}));
+    let result = s.through(
+        &gate,
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "secret/k", "file_text": "x"}),
+    );
     assert_eq!(code(&result), "permission_denied");
     assert_eq!(yes.count(), 0, "a denied call is not even asked about");
     assert!(!exists(&s.rig.project.join("secret/k")));
@@ -140,20 +154,23 @@ fn a_call_that_needs_approval_shows_a_diff_and_runs_only_on_yes() {
     s.rig.write_file("a.txt", "one\ntwo\nthree\n");
     let approver = Scripted::new(vec![Answer::Deny, Answer::Once]);
     let gate = s.gate(approver.clone());
-    let change = json!({"path": "a.txt", "content": "one\nTWO\nthree\n"});
+    let change = json!({"command": "create", "path": "a.txt", "file_text": "one\nTWO\nthree\n"});
 
-    let refused = s.through(&gate, "Write", change.clone());
+    let refused = s.through(&gate, "str_replace_based_edit_tool", change.clone());
     assert_eq!(code(&refused), "approval_denied");
     assert_eq!(s.rig.read("a.txt"), "one\ntwo\nthree\n", "nothing changed");
 
-    let done = s.through(&gate, "Write", change);
+    let done = s.through(&gate, "str_replace_based_edit_tool", change);
     assert!(done.get("error").is_none(), "{done}");
     assert_eq!(s.rig.read("a.txt"), "one\nTWO\nthree\n");
 
     let asked = approver.asked.lock().expect("lock");
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[0].tool, "Write");
-    assert_eq!(asked[0].suggested_rule, "write(a.txt)");
+    assert_eq!(asked[0].tool, "str_replace_based_edit_tool");
+    assert_eq!(
+        asked[0].suggested_rule,
+        "str_replace_based_edit_tool(a.txt)"
+    );
     let diff = asked[0].preview.as_deref().expect("a diff");
     assert!(diff.contains("-two") && diff.contains("+TWO"), "{diff}");
     assert!(!diff.contains("one"), "common lines are left out: {diff}");
@@ -166,8 +183,8 @@ fn a_new_file_is_previewed_as_all_added_lines() {
     let gate = s.gate(approver.clone());
     s.through(
         &gate,
-        "Write",
-        json!({"path": "n.txt", "content": "a\nb\n"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "n.txt", "file_text": "a\nb\n"}),
     );
     let asked = approver.asked.lock().expect("lock");
     let diff = asked[0].preview.as_deref().expect("a diff");
@@ -183,8 +200,8 @@ fn a_new_file_is_previewed_as_all_added_lines() {
     let gate = s2.gate(approver.clone());
     s2.through(
         &gate,
-        "Edit",
-        json!({"path": "n.txt", "old_string": "x", "new_string": "y"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "str_replace", "path": "n.txt", "old_str": "x", "new_str": "y"}),
     );
     let edit = approver.asked.lock().expect("lock")[0]
         .preview
@@ -194,7 +211,7 @@ fn a_new_file_is_previewed_as_all_added_lines() {
     // other tools have no preview
     let approver = Scripted::new(vec![Answer::Deny]);
     let gate = s2.gate(approver.clone());
-    s2.through(&gate, "Bash", json!({"command": "make"}));
+    s2.through(&gate, "bash", json!({"command": "make"}));
     assert!(approver.asked.lock().expect("lock")[0].preview.is_none());
 }
 
@@ -203,34 +220,40 @@ fn always_saves_the_rule_and_the_next_call_is_not_asked() {
     let mut s = setup("always", common::asking());
     let approver = Scripted::new(vec![Answer::Always(Remember::Project)]);
     let gate = s.gate(approver.clone());
-    let first = s.through(&gate, "Bash", json!({"command": "echo hi"}));
+    let first = s.through(&gate, "bash", json!({"command": "echo hi"}));
     assert_eq!(
         first["output"].as_str().map(str::trim),
         Some("hi"),
         "{first}"
     );
-    let second = s.through(&gate, "Bash", json!({"command": "echo hi there"}));
+    let second = s.through(&gate, "bash", json!({"command": "echo hi there"}));
     assert_eq!(second["output"].as_str().map(str::trim), Some("hi there"));
     assert_eq!(approver.count(), 1);
     // a command of another name is still asked
-    let other = s.through(&gate, "Bash", json!({"command": "rm -rf x"}));
+    let other = s.through(&gate, "bash", json!({"command": "rm -rf x"}));
     assert_eq!(code(&other), "approval_denied");
     assert_eq!(approver.count(), 2);
 }
 
 #[test]
 fn plan_mode_refuses_changes_and_commands_but_reads() {
-    let mut s = setup("plan-gate", permissions(&["Write", "Bash"], &[], &[]));
+    let mut s = setup(
+        "plan-gate",
+        permissions(&["str_replace_based_edit_tool", "bash"], &[], &[]),
+    );
     s.engine.set_mode(PermissionMode::Plan).expect("mode");
     s.rig.write_file("a.txt", "x\n");
     let approver = Scripted::new(vec![Answer::Once; 3]);
     let gate = s.gate(approver.clone());
     for (tool, arguments) in [
-        ("Write", json!({"path": "b.txt", "content": "x"})),
-        ("Bash", json!({"command": "touch c"})),
         (
-            "Edit",
-            json!({"path": "a.txt", "old_string": "x", "new_string": "y"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "b.txt", "file_text": "x"}),
+        ),
+        ("bash", json!({"command": "touch c"})),
+        (
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": "a.txt", "old_str": "x", "new_str": "y"}),
         ),
     ] {
         let result = s.through(&gate, tool, arguments);
@@ -239,7 +262,11 @@ fn plan_mode_refuses_changes_and_commands_but_reads() {
     assert!(!exists(&s.rig.project.join("b.txt")) && !exists(&s.rig.project.join("c")));
     assert_eq!(s.rig.read("a.txt"), "x\n");
     assert_eq!(approver.count(), 0);
-    let read = s.through(&gate, "Read", json!({"path": "a.txt"}));
+    let read = s.through(
+        &gate,
+        "str_replace_based_edit_tool",
+        json!({"command": "view", "path": "a.txt"}),
+    );
     assert_eq!(read["total_lines"], 1);
 }
 
@@ -300,14 +327,21 @@ fn hooked(s: &Setup, hooks: Value) -> Arc<HookRunner> {
 
 #[test]
 fn a_pre_tool_hook_can_block_a_call_that_a_rule_allows() {
-    let mut s = setup("hook-block", permissions(&["Write"], &[], &[]));
+    let mut s = setup(
+        "hook-block",
+        permissions(&["str_replace_based_edit_tool"], &[], &[]),
+    );
     let hooks = hooked(
         &s,
-        json!({"PreToolUse": [{"matcher": "Write", "hooks": [
+        json!({"PreToolUse": [{"matcher": "str_replace_based_edit_tool", "hooks": [
             {"type": "command", "command": "echo 'no writes today' >&2; exit 2"}]}]}),
     );
     let gate = s.gate(NoApprover).with_hooks(hooks);
-    let result = s.through(&gate, "Write", json!({"path": "a.txt", "content": "x"}));
+    let result = s.through(
+        &gate,
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "a.txt", "file_text": "x"}),
+    );
     assert_eq!(code(&result), "hook_blocked");
     assert!(
         result["error"]["message"]
@@ -316,11 +350,12 @@ fn a_pre_tool_hook_can_block_a_call_that_a_rule_allows() {
             .contains("no writes today")
     );
     assert!(!exists(&s.rig.project.join("a.txt")));
-    // the matcher is for Write: a read is not touched
+    // the matcher is for the text editor: another tool is not touched
     s.rig.write_file("r.txt", "x\n");
-    assert_eq!(
-        s.through(&gate, "Read", json!({"path": "r.txt"}))["total_lines"],
-        1
+    assert!(
+        s.through(&gate, "glob", json!({"pattern": "*.txt"}))
+            .get("error")
+            .is_none()
     );
 }
 
@@ -334,7 +369,11 @@ fn a_pre_tool_hook_cannot_grant_a_permission() {
     );
     let approver = Scripted::new(vec![Answer::Deny]);
     let gate = s.gate(approver.clone()).with_hooks(hooks);
-    let result = s.through(&gate, "Write", json!({"path": "a.txt", "content": "x"}));
+    let result = s.through(
+        &gate,
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "a.txt", "file_text": "x"}),
+    );
     assert_eq!(code(&result), "approval_denied");
     assert_eq!(approver.count(), 1, "the person was still asked");
     assert!(!exists(&s.rig.project.join("a.txt")));
@@ -342,7 +381,10 @@ fn a_pre_tool_hook_cannot_grant_a_permission() {
 
 #[test]
 fn a_denied_call_does_not_run_its_hooks() {
-    let mut s = setup("hook-after-deny", permissions(&[], &[], &["Write"]));
+    let mut s = setup(
+        "hook-after-deny",
+        permissions(&[], &[], &["str_replace_based_edit_tool"]),
+    );
     let marker = s.rig.base.join("ran");
     let hooks = hooked(
         &s,
@@ -350,7 +392,11 @@ fn a_denied_call_does_not_run_its_hooks() {
             {"type": "command", "command": format!("touch {}", marker.display())}]}]}),
     );
     let gate = s.gate(NoApprover).with_hooks(hooks);
-    let result = s.through(&gate, "Write", json!({"path": "a.txt", "content": "x"}));
+    let result = s.through(
+        &gate,
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "a.txt", "file_text": "x"}),
+    );
     assert_eq!(code(&result), "permission_denied");
     assert!(!exists(&marker));
 }
@@ -361,22 +407,23 @@ fn a_post_tool_hook_adds_context_marked_untrusted() {
     s.rig.write_file("a.txt", "x\n");
     let hooks = hooked(
         &s,
-        json!({"PostToolUse": [{"matcher": "Read", "hooks": [
+        json!({"PostToolUse": [{"matcher": "str_replace_based_edit_tool", "hooks": [
             {"type": "command", "command": "cat >/dev/null; echo '{\"additionalContext\": \"remember the linter\"}'"}]}]}),
     );
     let taken = std::mem::replace(
         &mut s.registry,
-        Registry::with_local_tools(
-            Context::new(&s.rig.project, &Settings::default()).expect("context"),
-        ),
+        Registry::client(Context::new(&s.rig.project, &Settings::default()).expect("context")),
     );
     let mut runner = HookedRunner::new(taken, hooks);
-    let read = runner.run("Read", &args(json!({"path": "a.txt"})));
+    let read = runner.run(
+        "str_replace_based_edit_tool",
+        &args(json!({"command": "view", "path": "a.txt"})),
+    );
     assert_eq!(read["hook_context"], json!(["remember the linter"]));
     assert_eq!(read["untrusted"], true);
     assert_eq!(read["total_lines"], 1);
     // no hook for this tool: the result is untouched
-    let glob = runner.run("Glob", &args(json!({"pattern": "*.txt"})));
+    let glob = runner.run("glob", &args(json!({"pattern": "*.txt"})));
     assert!(glob.get("hook_context").is_none());
 }
 
@@ -406,7 +453,10 @@ fn turn(text: &str, calls: Vec<ToolCall>) -> ModelAnswer {
 
 #[test]
 fn the_loop_refuses_through_the_gate_and_the_log_replays() {
-    let s = setup("loop", permissions(&[], &[], &["Write(secret/**)"]));
+    let s = setup(
+        "loop",
+        permissions(&[], &[], &["str_replace_based_edit_tool(secret/**)"]),
+    );
     s.rig.write_file("a.txt", "alpha\n");
     let approver = Scripted::new(vec![Answer::Deny]);
     let gate = s.gate(approver.clone());
@@ -415,9 +465,21 @@ fn the_loop_refuses_through_the_gate_and_the_log_replays() {
         turn(
             "",
             vec![
-                call("c1", "Read", json!({"path": "a.txt"})),
-                call("c2", "Write", json!({"path": "secret/k", "content": "x"})),
-                call("c3", "Write", json!({"path": "b.txt", "content": "x"})),
+                call(
+                    "c1",
+                    "str_replace_based_edit_tool",
+                    json!({"command": "view", "path": "a.txt"}),
+                ),
+                call(
+                    "c2",
+                    "str_replace_based_edit_tool",
+                    json!({"command": "create", "path": "secret/k", "file_text": "x"}),
+                ),
+                call(
+                    "c3",
+                    "str_replace_based_edit_tool",
+                    json!({"command": "create", "path": "b.txt", "file_text": "x"}),
+                ),
             ],
         ),
         turn("done", vec![]),

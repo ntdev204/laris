@@ -18,6 +18,7 @@ laris-model-client = { path = "../laris-model-client", version = "1.7.1" }
 laris-policy = { path = "../laris-policy", version = "1.7.1" }
 laris-protocol = { path = "../laris-protocol", version = "1.7.1" }
 laris-retrieval = { path = "../laris-retrieval", version = "1.7.1" }
+laris-sandbox = { path = "../laris-sandbox", version = "1.7.1" }
 laris-tools = { path = "../laris-tools", version = "1.7.1" }
 laris-vault = { path = "../laris-vault", version = "1.7.1" }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -38,6 +39,5 @@ tokio = { version = "1", default-features = false, features = ["rt-multi-thread"
 
 [dev-dependencies]
 laris-evidence = { path = "../laris-evidence", version = "1.7.1" }
-laris-sandbox = { path = "../laris-sandbox", version = "1.7.1" }
 laris-store = { path = "../laris-store", version = "1.7.1" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "test-util"] }

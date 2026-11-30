@@ -268,7 +268,7 @@ async fn only_the_conversation_and_tools_reach_the_model() {
     let backend = ModelBackend::new(cfg).unwrap();
     let r: ChatRequest = serde_json::from_value(json!({
         "messages": [{"role": "user", "content": "hi"}],
-        "tools": [{"type": "function", "function": {"name": "Grep", "description": "d",
+        "tools": [{"type": "function", "function": {"name": "grep", "description": "d",
                    "parameters": {"type": "object"}}}],
         "laris": {"kind": "turn", "session_id": "s-secret"},
         "temperature": 0.25,
@@ -280,7 +280,7 @@ async fn only_the_conversation_and_tools_reach_the_model() {
     assert_eq!(seen["model"], "laris-core");
     assert_eq!(seen["stream"], true);
     assert_eq!(seen["temperature"], 0.25);
-    assert_eq!(seen["tools"][0]["function"]["name"], "Grep");
+    assert_eq!(seen["tools"][0]["function"]["name"], "grep");
     for absent in ["laris", "logit_bias"] {
         assert!(seen.get(absent).is_none(), "{absent} must not be forwarded");
     }

@@ -517,15 +517,15 @@ pub async fn ask_with(
     if options.memory {
         ctx = ctx.with_memory_dir(project.root.join(".laris/memory"));
     }
-    let mut registry = Registry::with_local_tools(ctx);
+    let mut registry = Registry::client(ctx);
     registry
         .add_remote(Box::new(HttpRemote::connect(server.port).await))
         .unwrap();
 
-    // `Read` is free, a write into `secret/` is denied, everything else that changes state is asked about
+    // a `view` is free (it only reads), a write into `secret/` is denied, everything else that changes state is
+    // asked about
     let permissions = Permissions {
-        allow: vec!["Read".into()],
-        deny: vec!["Write(secret/**)".into()],
+        deny: vec!["str_replace_based_edit_tool(secret/**)".into()],
         default_mode: laris_config::settings::PermissionMode::Default,
         ..Permissions::default()
     };

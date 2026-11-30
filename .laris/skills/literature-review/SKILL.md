@@ -54,7 +54,7 @@ Then confirm only what is missing:
    Google Scholar, arXiv, IEEE Xplore / publisher sites (metadata pages), Semantic Scholar, etc.
 3. **Candidate discovery: invoke the built-in `deep-research` skill** (listed as `deep-research` or
    `anthropic-skills:deep-research`). Load its SKILL.md first and pass it the scope and query set.
-   If deep-research is unavailable, run the searches yourself with WebSearch/WebFetch and say so.
+   If deep-research is unavailable, run the searches yourself with web_search/web_fetch and say so.
    Treat its output as candidates only: never accept a reference from it without verifying it exists.
 4. **Verify existence** of every candidate (DOI resolver, publisher page, arXiv, indexing page). Drop or
    flag anything that cannot be found; never repair metadata by guessing.

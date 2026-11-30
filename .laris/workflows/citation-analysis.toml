@@ -1,8 +1,8 @@
 name = "citation-analysis"
-version = "2.0.0"
+version = "2.1.0"
 description = "Extract the references of the user's documents and report who cites whom and which works recur."
 triggers = ["analyse the citations", "which papers cite each other"]
-allowed_tools = ["Grep", "Glob", "Read", "update_plan"]
+allowed_tools = ["grep", "glob", "str_replace_based_edit_tool", "update_plan"]
 max_steps = 8
 require_citations = true
 approval = "inherit"

@@ -1,4 +1,5 @@
-//! The network behind `WebFetch` and `WebSearch` (T255, SR-H17): public pages only, through the client's own address.
+//! A web transport over the async web client (T255, SR-H17): public pages only. The terminal client runs no web tool
+//! since T298; the live test of the server's web tools uses it.
 
 use laris_model_client::WebClient;
 use laris_tools::{Page, ToolError, WebTransport};

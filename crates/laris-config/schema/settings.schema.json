@@ -290,6 +290,11 @@
       "additionalProperties": false,
       "description": "MCP servers (SR-H16): extra tools the user adds. None is configured by default. Read from the user's own settings only.",
       "properties": {
+        "browser": {
+          "default": "",
+          "description": "The server that drives a browser (for example Playwright MCP): its tools are offered as the browser toolset\n(`browser_navigate`, `browser_read_page`, ...) instead of under their own names (T298). Empty: no browser.",
+          "type": "string"
+        },
         "enabled": {
           "default": true,
           "description": "Whether MCP servers are started at all.",
@@ -764,25 +769,25 @@
     },
     "Tools": {
       "additionalProperties": false,
-      "description": "Limits of the local tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`, `Bash`, `save_memory`, skills) and of every\ntool result.",
+      "description": "Limits of the client tools (the text editor, `glob`, `grep`, `bash`, `memory`, skills) and of every\ntool result.",
       "properties": {
         "bashDefaultTimeoutSeconds": {
           "default": 120.0,
-          "description": "Time a `Bash` command gets when it names none, in seconds.",
+          "description": "Time a `bash` command gets when it names none, in seconds.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": "number"
         },
         "bashMaxTimeoutSeconds": {
           "default": 600.0,
-          "description": "Longest time a `Bash` command may ask for, in seconds.",
+          "description": "Longest time a `bash` command may ask for, in seconds.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": "number"
         },
         "bashOutputMaxChars": {
           "default": 30000,
-          "description": "Characters of `Bash` output kept.",
+          "description": "Characters of `bash` output kept.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"
@@ -814,35 +819,35 @@
         },
         "editMaxBytes": {
           "default": 2000000,
-          "description": "Largest file `Read`, `Write` and `Edit` handle, in bytes.",
+          "description": "Largest file the text editor and the memory tool handle, in bytes.",
           "format": "uint64",
           "minimum": 1,
           "type": "integer"
         },
         "globMaxResults": {
           "default": 500,
-          "description": "Files `Glob` lists at most.",
+          "description": "Files `glob` lists at most.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "grepMaxFileBytes": {
           "default": 2000000,
-          "description": "Files larger than this are not searched by `Grep`, in bytes.",
+          "description": "Files larger than this are not searched by `grep`, in bytes.",
           "format": "uint64",
           "minimum": 1,
           "type": "integer"
         },
         "grepMaxResults": {
           "default": 200,
-          "description": "Matches `Grep` returns at most.",
+          "description": "Matches `grep` returns at most.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "readMaxLines": {
           "default": 2000,
-          "description": "Lines `Read` returns at most.",
+          "description": "Lines a `view` of the text editor returns at most.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"
@@ -989,8 +994,35 @@
     },
     "Web": {
       "additionalProperties": false,
-      "description": "The web tools `WebSearch` and `WebFetch` (SR-H17): they run in the client, with the client's address.",
+      "description": "The web tools `web_search`, `web_fetch` and `paper_search` (SR-H17): server tools since T298, run by the LARIS\nserver with the server's address. They reach the network as a well-known program: search APIs only, an honest\n`User-Agent`, the site's `robots.txt`, one request at a time per site, a cache.",
       "properties": {
+        "blockedDomains": {
+          "default": [],
+          "description": "Domains never searched or read (a domain covers its subdomains).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cacheEntries": {
+          "default": 256,
+          "description": "Most pages kept in the cache.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "cacheSeconds": {
+          "default": 900,
+          "description": "Seconds a page read is answered from the cache; 0 keeps none.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contact": {
+          "default": "",
+          "description": "How a site's owner reaches the operator (an address or a page), added to the `User-Agent` as `+contact`.",
+          "type": "string"
+        },
         "enabled": {
           "default": true,
           "description": "Whether the web tools are offered.",
@@ -998,8 +1030,15 @@
         },
         "fallbackSearchUrl": {
           "default": "https://en.wikipedia.org/w/api.php",
-          "description": "Address of a MediaWiki search API (`action=query&list=search`, no key) that `WebSearch` also asks when the search\npage refuses or finds too little; a Vietnamese query goes to the `vi.` site of a Wikipedia address. Empty turns\nthe fallback off.",
+          "description": "Address of a MediaWiki search API (`action=query&list=search`, no key) that `web_search` also asks when the search\npage refuses or finds too little; a Vietnamese query goes to the `vi.` site of a Wikipedia address. Empty turns\nthe fallback off.",
           "type": "string"
+        },
+        "hostIntervalMs": {
+          "default": 1000,
+          "description": "Least milliseconds between two requests to one site.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
         "maxBytes": {
           "default": 2097152,
@@ -1024,12 +1063,22 @@
         },
         "paperSearchUrl": {
           "default": "https://api.openalex.org/works",
-          "description": "Address of a scholarly works API with the OpenAlex interface (`search`, `per-page`, `filter`, `select`); no key\nis needed. Empty turns `PaperSearch` off.",
+          "description": "Address of a scholarly works API with the OpenAlex interface (`search`, `per-page`, `filter`, `select`); no key\nis needed. Empty turns `paper_search` off.",
+          "type": "string"
+        },
+        "respectRobots": {
+          "default": true,
+          "description": "Follow each site's `robots.txt` before a page is read.",
+          "type": "boolean"
+        },
+        "robotsAgent": {
+          "default": "laris",
+          "description": "The product token matched against the groups of `robots.txt`.",
           "type": "string"
         },
         "searchUrl": {
-          "default": "https://html.duckduckgo.com/html/",
-          "description": "Address of the HTML search page; the query is added as `q`. Empty turns `WebSearch` off.",
+          "default": "",
+          "description": "Address of the search API, a SearXNG instance (`/search`; the query is added as `q` with `format=json`). Empty\nleaves the encyclopedia and the works index as the only places `web_search` asks.",
           "type": "string"
         },
         "timeoutSeconds": {
@@ -1040,8 +1089,8 @@
           "type": "integer"
         },
         "userAgent": {
-          "default": "Mozilla/5.0 (compatible; Laris)",
-          "description": "`User-Agent` sent.",
+          "default": "laris/1.7.1",
+          "description": "`User-Agent` sent: the program's own name and version, never a browser's. `contact` is added to it.",
           "type": "string"
         }
       },
@@ -1158,6 +1207,7 @@
     "mcp": {
       "$ref": "#/$defs/Mcp",
       "default": {
+        "browser": "",
         "enabled": true,
         "servers": {}
       },
@@ -1313,15 +1363,22 @@
     "web": {
       "$ref": "#/$defs/Web",
       "default": {
+        "blockedDomains": [],
+        "cacheEntries": 256,
+        "cacheSeconds": 900,
+        "contact": "",
         "enabled": true,
         "fallbackSearchUrl": "https://en.wikipedia.org/w/api.php",
+        "hostIntervalMs": 1000,
         "maxBytes": 2097152,
         "maxRedirects": 5,
         "maxResults": 8,
         "paperSearchUrl": "https://api.openalex.org/works",
-        "searchUrl": "https://html.duckduckgo.com/html/",
+        "respectRobots": true,
+        "robotsAgent": "laris",
+        "searchUrl": "",
         "timeoutSeconds": 20,
-        "userAgent": "Mozilla/5.0 (compatible; Laris)"
+        "userAgent": "laris/1.7.1"
       },
       "description": "Web tools."
     }

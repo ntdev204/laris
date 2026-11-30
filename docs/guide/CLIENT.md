@@ -83,18 +83,31 @@ replaces a built-in one. An optional header says `description:`. The body is sen
 replaced by everything typed after the name and `$1` to `$9` by its words; a body without a placeholder gets the
 arguments added at the end. Files larger than 64 KiB and links are ignored.
 
-## Web tools and the clock
+## Client tools and server tools
 
-Four tools are built in, so the model can know what day it is and look things up without anything to set up:
+The tools follow Claude's split (ADR-027). **Client tools** run on your machine, inside the project and the OS
+sandbox; **server tools** run on the LARIS server, which offers them to every client and returns only their results.
 
-| Tool | What it does |
-| :--- | :--- |
-| `Now` | The current date and time (UTC), the time zone setting, the operating system. |
-| `WebFetch` | Reads a public web page (http or https) and returns its text; HTML is reduced to readable text without the site's menus, a page is cut at `web.maxBytes`. When a publisher's page refuses a program or gives almost no text and its address names a DOI, the paper's record from the works index is returned instead (title, authors, abstract, free copies). |
-| `WebSearch` | Searches through the HTML search page at `web.searchUrl` (DuckDuckGo's by default; a SearXNG-style JSON answer is read too), then, when that page refuses or finds too little, the MediaWiki search API at `web.fallbackSearchUrl` (English Wikipedia by default, the Vietnamese one for a Vietnamese query) and the works index; no key, no account. Returns titles, addresses and snippets, and which sources answered. |
-| `PaperSearch` | Searches scholarly papers through the works API at `web.paperSearchUrl` (OpenAlex by default; no key, no account) and returns title, year, authors, DOI, abstract and the address of a free full text (`pdf_url`). Unlike a search page it does not ask for a check. |
+| Side | Tool | What it does |
+| :--- | :--- | :--- |
+| client | `str_replace_based_edit_tool` | `view` a file (with `view_range`) or a folder; `create`, `str_replace` (one exact match), `insert` after a line. Only `view` runs without asking. |
+| client | `bash` | Runs one command in the project folder, in the sandbox when the machine has one; `restart` starts a fresh shell. |
+| client | `memory` | Notes kept across sessions under `/memories` (the project's memory folder): `view`, `create`, `str_replace`, `insert`, `delete`, `rename`. |
+| client | `browser_*` | A real browser, when `mcp.browser` names an MCP browser server (for example Playwright MCP): navigate, read the page, click, type, keys, tabs. |
+| client | `glob`, `grep`, `now`, `use_skill` | Find files and lines, the date and time, load a skill. |
+| server | `web_search` | Searches through the deployment's own search API (SearXNG, JSON). |
+| server | `web_fetch` | Reads one public page and returns its text (section below). |
+| server | `paper_search` | Searches scholarly works (OpenAlex) and returns title, year, authors, DOI, abstract and a free full text address. |
+| server | `code_execution` | Runs Python or a shell in a sandbox with no network, in a folder kept for the answer. Offered only when the server turns it on and its sandbox works. |
+| server | `advisor` | The served model reads the whole conversation, reasoning, and gives the assistant a plan or a correction. Offered only when the server turns it on; a few calls per answer. |
 
-They run in the client, with the user's own network address, and use no proxy. Only public addresses are read: an address on the user's machine or network (`localhost`, `10.x`, `192.168.x`, a name that resolves inside, a redirect that leads inside) is refused, and so is an address with a user name or password. A request whose address or query contains something that looks like a secret is not sent. Pages and results are third-party data and are marked untrusted. A search page may ask for a check (a CAPTCHA) when it is used heavily from one address; the other sources then answer, and only when every source fails does the tool report a failure. Settings: `web.enabled`, `web.searchUrl`, `web.fallbackSearchUrl` (both empty turn `WebSearch` off), `web.paperSearchUrl` (empty turns `PaperSearch` off), `web.timeoutSeconds`, `web.maxBytes`, `web.maxRedirects`, `web.maxResults`, `web.userAgent`.
+`web_fetch` behaves as a well-mannered program: it sends `laris/<version> (+contact)` as its `User-Agent`, follows
+the site's `robots.txt`, waits between requests to the same site, caches what it read for a while, and refuses
+addresses on a private network and the server's blocked domains. A page a site refuses to programs stays unread; the
+tool never pretends to be a person or works around a check. Pages and results are third-party data and are marked
+untrusted. Server settings: `LARIS_SERVER__WEB_SEARCH_URL`, `LARIS_SERVER__WEB_CONTACT`,
+`LARIS_SERVER__WEB_HOST_INTERVAL_MS`, `LARIS_SERVER__WEB_BLOCKED_DOMAINS`, `LARIS_SERVER__CODE_EXECUTION`,
+`LARIS_SERVER__ADVISOR` and their siblings (`docker/laris.env.example`).
 
 The interface does not draw tool calls or their results, failed ones included: they are the model's working steps. A change a tool made to a file is still shown as a diff, and an approval is still asked. `laris -p --output-format stream-json` keeps every `tool_call` and `tool_result` event for programs. A call repeated in one turn is not run again: it gets its earlier result.
 
@@ -107,7 +120,7 @@ The client can start other tools as MCP servers (the Model Context Protocol) and
 | Form | What it does |
 | :--- | :--- |
 | `@path` | Adds the file (up to 64 KiB, at most 8 per message) or the folder listing to the message. Only what the tools may read: a path outside the project folders and files that hold secrets (`.env` and the like) are left as written. |
-| `!command` | Runs the shell command now, shows it as a tool block, and tells the model about it with your next message. It runs the way the `Bash` tool does, in the sandbox when the machine has one. |
+| `!command` | Runs the shell command now, shows it as a tool block, and tells the model about it with your next message. It runs the way the `bash` tool does, in the sandbox when the machine has one. |
 | `# note` | Adds `- note` to the project's `.laris/LARIS.md`. |
 
 ## Review by the owner

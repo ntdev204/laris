@@ -176,7 +176,7 @@ fn go_with(
     let options = options(&all);
     let ctx = Context::new(&rig.project, &rig.started.settings).expect("context");
     let scope = ctx.scope.clone();
-    let registry = Registry::with_local_tools(ctx);
+    let registry = Registry::client(ctx);
     let engine = match engine(&rig.started, &options, scope) {
         Ok(engine) => Arc::new(engine),
         Err(message) => {
@@ -274,9 +274,20 @@ fn stream_json_is_the_core_events_one_per_line() {
     std::fs::write(rig.project.join("notes.txt"), "hello").unwrap();
     let out = go(
         &rig,
-        &["--output-format=stream-json", "--allowedTools", "Read"],
+        &[
+            "--output-format=stream-json",
+            "--allowedTools",
+            "str_replace_based_edit_tool",
+        ],
         vec![
-            use_tool("", vec![call("c1", "Read", json!({"path": "notes.txt"}))]),
+            use_tool(
+                "",
+                vec![call(
+                    "c1",
+                    "str_replace_based_edit_tool",
+                    json!({"command": "view", "path": "notes.txt"}),
+                )],
+            ),
             say("It says hello."),
         ],
     );
@@ -334,11 +345,11 @@ fn stream_json_is_written_while_the_turn_runs() {
         "--output-format",
         "stream-json",
         "--allowedTools",
-        "Read",
+        "str_replace_based_edit_tool",
     ]);
     let ctx = Context::new(&rig.project, &rig.started.settings).unwrap();
     let scope = ctx.scope.clone();
-    let registry = Registry::with_local_tools(ctx);
+    let registry = Registry::client(ctx);
     let schemas = registry.schemas();
     let engine = Arc::new(engine(&rig.started, &options, scope).unwrap());
     let gate = PolicyGate::new(engine, writes_of(&registry), NoApprover);
@@ -354,7 +365,14 @@ fn stream_json_is_written_while_the_turn_runs() {
         seen: Rc::clone(&seen),
     };
     let model = ScriptedModel::new(vec![
-        use_tool("", vec![call("c1", "Read", json!({"path": "a.txt"}))]),
+        use_tool(
+            "",
+            vec![call(
+                "c1",
+                "str_replace_based_edit_tool",
+                json!({"command": "view", "path": "a.txt"}),
+            )],
+        ),
         say("ok"),
     ]);
     let setup = Setup {
@@ -379,8 +397,8 @@ fn write_call() -> ModelAnswer {
         "",
         vec![call(
             "w1",
-            "Write",
-            json!({"path": "out.txt", "content": "hi"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "out.txt", "file_text": "hi"}),
         )],
     )
 }
@@ -401,7 +419,7 @@ fn a_write_that_needs_approval_is_refused_because_nobody_can_answer() {
     assert_eq!(out.code, exit::OK);
     assert!(!rig.project.join("out.txt").exists());
     let results = tool_results(&out.events());
-    assert_eq!(results[0].0, "Write");
+    assert_eq!(results[0].0, "str_replace_based_edit_tool");
     assert_eq!(results[0].1["error"]["code"], "approval_denied");
 }
 
@@ -431,7 +449,7 @@ fn in_auto_mode_a_destructive_command_is_still_refused_when_nobody_can_answer() 
                 "",
                 vec![call(
                     "b1",
-                    "Bash",
+                    "bash",
                     json!({"command": "git push origin main"}),
                 )],
             ),
@@ -448,7 +466,7 @@ fn allowed_tools_and_accept_edits_let_a_write_through_and_deny_still_wins() {
     let rig = Rig::new("allowed");
     let out = go(
         &rig,
-        &["--allowedTools", "Write"],
+        &["--allowedTools", "str_replace_based_edit_tool"],
         vec![write_call(), say("written")],
     );
     assert_eq!(out.code, exit::OK, "{}", out.err);
@@ -473,9 +491,9 @@ fn allowed_tools_and_accept_edits_let_a_write_through_and_deny_still_wins() {
             "--output-format",
             "stream-json",
             "--allowedTools",
-            "Write",
+            "str_replace_based_edit_tool",
             "--disallowedTools",
-            "Write",
+            "str_replace_based_edit_tool",
         ],
         vec![write_call(), say("refused")],
     );
@@ -495,7 +513,7 @@ fn plan_mode_writes_nothing_and_bypass_is_not_available() {
             "--permission-mode",
             "plan",
             "--allowedTools",
-            "Write",
+            "str_replace_based_edit_tool",
             "--output-format",
             "stream-json",
         ],
@@ -533,7 +551,7 @@ fn the_turn_limit_exits_four_and_says_so_in_every_format() {
                     "",
                     vec![call(
                         &format!("g{i}"),
-                        "Glob",
+                        "glob",
                         json!({"pattern": format!("*.t{i}")}),
                     )],
                 )
@@ -543,7 +561,7 @@ fn the_turn_limit_exits_four_and_says_so_in_every_format() {
     let rig = Rig::new("limit-text");
     let out = go(
         &rig,
-        &["--max-turns", "2", "--allowedTools", "Glob"],
+        &["--max-turns", "2", "--allowedTools", "glob"],
         calls(4),
     );
     assert_eq!(out.code, exit::TURN_LIMIT);
@@ -557,7 +575,7 @@ fn the_turn_limit_exits_four_and_says_so_in_every_format() {
             "--max-turns",
             "2",
             "--allowedTools",
-            "Glob",
+            "glob",
             "--output-format",
             "json",
         ],
@@ -577,7 +595,7 @@ fn the_turn_limit_exits_four_and_says_so_in_every_format() {
             "--max-turns",
             "2",
             "--allowedTools",
-            "Glob",
+            "glob",
             "--output-format",
             "stream-json",
         ],
@@ -739,10 +757,10 @@ fn a_session_killed_in_the_middle_of_a_turn_finishes_it_when_resumed() {
     let rig = Rig::new("killed");
     let first = go(
         &rig,
-        &["--output-format", "json", "--allowedTools", "Glob"],
+        &["--output-format", "json", "--allowedTools", "glob"],
         vec![use_tool(
             "",
-            vec![call("g1", "Glob", json!({"pattern": "*.md"}))],
+            vec![call("g1", "glob", json!({"pattern": "*.md"}))],
         )],
     );
     assert_eq!(first.code, exit::FAILED);
@@ -792,18 +810,23 @@ fn the_command_line_is_parsed_the_way_it_is_documented() {
     let o = options(&[
         "-p",
         "--allowedTools",
-        "Read,Bash(git log --oneline) Glob",
+        "str_replace_based_edit_tool,Bash(git log --oneline) glob",
         "--allowed-tools",
-        "Grep",
-        "--disallowedTools=Write(secret/**)",
+        "grep",
+        "--disallowedTools=str_replace_based_edit_tool(secret/**)",
         "--",
         "--not-a-flag",
     ]);
     assert_eq!(
         o.allowed,
-        ["Read", "Bash(git log --oneline)", "Glob", "Grep"]
+        [
+            "str_replace_based_edit_tool",
+            "Bash(git log --oneline)",
+            "glob",
+            "grep"
+        ]
     );
-    assert_eq!(o.disallowed, ["Write(secret/**)"]);
+    assert_eq!(o.disallowed, ["str_replace_based_edit_tool(secret/**)"]);
     assert_eq!(o.prompt.as_deref(), Some("--not-a-flag"));
     assert_eq!(split_rules("a, b(c, d),e"), ["a", "b(c, d)", "e"]);
 
@@ -1079,7 +1102,14 @@ fn the_real_path_asks_the_server_with_the_key_and_prints_the_answer() {
         .iter()
         .filter_map(|t| t["function"]["name"].as_str())
         .collect();
-    for name in ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] {
+    for name in [
+        "str_replace_based_edit_tool",
+        "str_replace_based_edit_tool",
+        "str_replace_based_edit_tool",
+        "glob",
+        "grep",
+        "bash",
+    ] {
         assert!(tools.contains(&name), "{name} not offered: {tools:?}");
     }
     assert!(

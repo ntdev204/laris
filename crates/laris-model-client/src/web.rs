@@ -21,6 +21,9 @@ pub struct WebOptions {
     pub max_redirects: u32,
     /// `User-Agent` sent.
     pub user_agent: String,
+    /// Host names exempt from the public-only rule: the deployment's own services alone (its search API, T298),
+    /// matched exactly. Every other address, redirects included, must still be public.
+    pub trusted_hosts: Vec<String>,
 }
 
 /// An answer.
@@ -102,14 +105,24 @@ fn private_name(host: &str) -> bool {
         || !host.contains('.') && host.parse::<IpAddr>().is_err()
 }
 
-/// Resolves a name and keeps only public addresses; a name with none is an error.
-struct PublicOnly;
+/// Resolves a name and keeps only public addresses (any address of a trusted host); a name with none is an error.
+struct PublicOnly {
+    trusted: Arc<Vec<String>>,
+}
+
+fn trusted(list: &[String], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    list.iter().any(|t| t.eq_ignore_ascii_case(&host))
+}
 
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
+        let trusted_host = trusted(&self.trusted, name.as_str());
         Box::pin(async move {
             let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            let public: Vec<SocketAddr> = found.filter(|a| is_public(a.ip())).collect();
+            let public: Vec<SocketAddr> = found
+                .filter(|a| trusted_host || is_public(a.ip()))
+                .collect();
             if public.is_empty() {
                 return Err("the name has no public address".into());
             }
@@ -133,7 +146,9 @@ impl WebClient {
             .use_rustls_tls()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .dns_resolver(Arc::new(PublicOnly))
+            .dns_resolver(Arc::new(PublicOnly {
+                trusted: Arc::new(options.trusted_hosts.clone()),
+            }))
             .connect_timeout(options.timeout)
             .user_agent(options.user_agent.clone())
             .build()
@@ -151,8 +166,23 @@ impl WebClient {
         }
     }
 
+    /// [`check_url`], with the trusted hosts let through.
+    fn check(&self, text: &str) -> Result<reqwest::Url, WebError> {
+        if let Ok(url) = reqwest::Url::parse(text.trim())
+            && matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url
+                .host_str()
+                .is_some_and(|h| trusted(&self.options.trusted_hosts, h))
+        {
+            return Ok(url);
+        }
+        check_url(text)
+    }
+
     async fn walk(&self, start: &str, accept: &str) -> Result<WebPage, WebError> {
-        let mut url = check_url(start)?;
+        let mut url = self.check(start)?;
         for _ in 0..=self.options.max_redirects {
             let mut response = self
                 .client
@@ -171,7 +201,7 @@ impl WebClient {
                 let target = url
                     .join(next)
                     .map_err(|_| WebError::new("bad_url", "a redirect to an unusable address"))?;
-                url = check_url(target.as_str())?;
+                url = self.check(target.as_str())?;
                 continue;
             }
             let content_type = response
@@ -289,5 +319,22 @@ mod tests {
         ] {
             assert!(check_url(good).is_ok(), "{good} must pass");
         }
+    }
+
+    #[test]
+    fn only_a_trusted_host_is_let_through() {
+        let client = WebClient::new(WebOptions {
+            timeout: Duration::from_secs(1),
+            max_bytes: 1024,
+            max_redirects: 1,
+            user_agent: "laris-test".into(),
+            trusted_hosts: vec!["searxng".into()],
+        })
+        .expect("client");
+        assert!(client.check("http://searxng:8080/search?q=x").is_ok());
+        assert!(client.check("http://SearXNG./search").is_ok());
+        assert!(client.check("http://searxng2:8080/").is_err());
+        assert!(client.check("http://user:pw@searxng/").is_err());
+        assert!(client.check("http://10.0.0.5/").is_err());
     }
 }

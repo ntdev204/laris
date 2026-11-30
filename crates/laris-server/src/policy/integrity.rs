@@ -23,6 +23,8 @@ pub const PREFILTER_FILE: &str = ".laris/prefilter.toml";
 pub const HARNESS_FILE: &str = ".laris/harness.toml";
 /// The research-gap policy (T272): prompts, rule parameters and ranking weights.
 pub const GAP_FILE: &str = ".laris/gap.toml";
+/// The instructions of the advisor server tool (T298).
+pub const ADVISOR_FILE: &str = ".laris/prompts/advisor.md";
 /// Folders whose files are protected.
 pub const PROTECTED_DIRS: [&str; 3] = [".laris/prompts", ".laris/rules", ".laris/workflows"];
 

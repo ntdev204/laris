@@ -113,7 +113,7 @@ impl Server {
             .spawn()
             .map_err(|e| format!("cannot run `{}`: {e}", spec.command))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            crate::bash::kill_tree(&mut child);
+            crate::client::bash::kill_tree(&mut child);
             return Err("no pipes".to_owned());
         };
         let (sender, lines) = mpsc::channel();
@@ -246,7 +246,7 @@ impl Server {
     }
 
     fn stop(&mut self) {
-        crate::bash::kill_tree(&mut self.child);
+        crate::client::bash::kill_tree(&mut self.child);
         self.child.wait().ok();
     }
 
@@ -304,7 +304,7 @@ pub struct McpRemote {
 }
 
 /// A tool-name part kept to letters, digits, `_` and `-`.
-fn clean(part: &str) -> String {
+pub(crate) fn clean(part: &str) -> String {
     part.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {

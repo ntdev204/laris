@@ -129,6 +129,7 @@ fn web(started: &Started) -> Result<(WebClient, tokio::runtime::Runtime), String
             "laris/{} (research-gap evaluation)",
             env!("CARGO_PKG_VERSION")
         ),
+        trusted_hosts: Vec::new(),
     })
     .map_err(|e| format!("{e:?}"))?;
     let rt = tokio::runtime::Builder::new_current_thread()

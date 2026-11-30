@@ -3,7 +3,7 @@ type: map
 domain: tools
 level: 2
 summary: 'Pick the smallest tool that does the job: status, search, read, extract, write only after approval.'
-version: 1.0.0
+version: 1.1.0
 parent: '[[Tools and Workflows]]'
 ---
 
@@ -12,4 +12,4 @@ parent: '[[Tools and Workflows]]'
 Pick the smallest tool that does the job: status, search, read, extract, write only after approval.
 
 
-corpus_status checks size first. search_corpus finds passages. read_file reads a given file. extract_discourse structures text. answer_question gives an extractive answer when a model is available. ingest_path and write_file change state and need approval. save_knowledge adds taught knowledge to its domain after approval; save_skill is only for a skill the user asks for. Brain tools navigate internal guidance and never serve as evidence.
+Client tools run on the user's machine (after Claude's client tools): str_replace_based_edit_tool views a file or folder and, after approval, creates or edits one; bash runs a command after approval; memory keeps notes in /memories across sessions; the browser_* tools drive a real browser when one is configured. glob and grep find files and lines without a shell. Server tools run on the server for every client (after Claude's server tools): web_search finds pages through the deployment's search API, web_fetch reads one public page as an honest, well-known program (robots.txt is followed; a refusal is final), paper_search finds scholarly works, code_execution runs Python or a shell in a sandbox without network, advisor gives a plan or a correction from the whole conversation. search_corpus finds passages of the project's corpus and ingest_document adds a file to it. Brain tools navigate internal guidance and never serve as evidence.

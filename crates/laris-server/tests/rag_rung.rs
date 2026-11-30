@@ -261,7 +261,7 @@ fn project(name: &str) -> Project {
     let ctx = Context::new(&root, &Settings::default())
         .unwrap()
         .with_knowledge(Knowledge { vault, store });
-    let mut registry = Registry::with_local_tools(ctx);
+    let mut registry = Registry::client(ctx);
     for file in ["docs/perovskite.md", "docs/report.pdf"] {
         let r = registry.call(
             "ingest_document",
@@ -583,7 +583,7 @@ async fn with_nothing_ingested_the_search_says_so_and_the_loop_still_ends() {
     };
     let (vault, _) = ProjectVault::init(&root.join("vault"), Schema::builtin(), limits).unwrap();
     let store = Store::open(empty.dir.join("space2/local.sqlite"), DEFAULT_BUSY_TIMEOUT).unwrap();
-    empty.registry = Registry::with_local_tools(
+    empty.registry = Registry::client(
         Context::new(&root, &Settings::default())
             .unwrap()
             .with_knowledge(Knowledge { vault, store }),

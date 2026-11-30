@@ -1,12 +1,15 @@
-//! `Bash`: one shell command in the project folder, with a time limit and a cap on the output.
+//! `bash`, after Claude's bash tool (`bash_20250124`): one shell command in the project folder, with a time limit and
+//! a cap on the output. Each command runs in a fresh shell, so `restart` has nothing to reset and only says so; a
+//! command that needs another folder starts with `cd`.
 //!
 //! The command runs with a clean environment (`PATH`, `HOME`, the settings' `env`; the whole environment only when
 //! the settings say so) in its own process group, which is killed when the time runs out. The OS sandbox (T135)
 //! and the permission rules (T133) are what confine it; this tool does not judge a command.
 
-use crate::args::{object_schema, opt_string, opt_u64, string};
+use crate::args::{object_schema, opt_bool, opt_u64, string};
 use crate::context::Context;
 use crate::error::ToolError;
+use crate::names::BASH;
 use crate::registry::LocalTool;
 use serde_json::{Map, Value, json};
 use std::io::Read;
@@ -25,13 +28,16 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 pub(crate) fn tool(ctx: &Arc<Context>) -> LocalTool {
     let ctx = Arc::clone(ctx);
     let schema = object_schema(
-        json!({"command": {"type": "string"}, "timeout_s": {"type": "integer", "minimum": 1},
-               "cwd": {"type": "string", "description": "Path relative to the project folder"}}),
-        &["command"],
+        json!({"command": {"type": "string", "description": "The shell command to run"},
+               "restart": {"type": "boolean", "description": "Restart the shell (each command already starts fresh)"},
+               "timeout_s": {"type": "integer", "minimum": 1, "description": "Seconds the command may take"}}),
+        &[],
     );
     LocalTool::new(
-        "Bash",
-        "Run a shell command (needs approval unless a rule allows it). timeout_s and cwd (inside the project) are optional.",
+        BASH,
+        "Run a shell command in the project folder and return its output (standard error joined). Needs approval \
+         unless a rule allows it. Each command runs in a fresh shell: start with `cd` for another folder. \
+         timeout_s is optional.",
         schema,
         true,
         true,
@@ -40,14 +46,13 @@ pub(crate) fn tool(ctx: &Arc<Context>) -> LocalTool {
 }
 
 fn run(ctx: &Context, args: &Args) -> Result<Value, ToolError> {
-    let command = string(args, "command")?;
-    let cwd = match opt_string(args, "cwd") {
-        Some(raw) => ctx.scope.resolve(raw, false)?,
-        None => ctx.scope.root().to_path_buf(),
-    };
-    if !cwd.is_dir() {
-        return Err(ToolError::new("not_a_directory", "cwd is not a folder"));
+    if opt_bool(args, "restart").unwrap_or(false) && !args.contains_key("command") {
+        return Ok(
+            json!({"restarted": true, "note": "each command runs in a fresh shell; nothing was kept"}),
+        );
     }
+    let command = string(args, "command")?;
+    let cwd = ctx.scope.root().to_path_buf();
     let max = ctx.limits.bash_max_timeout_seconds;
     let asked =
         opt_u64(args, "timeout_s").map_or(ctx.limits.bash_default_timeout_seconds, |s| s as f64);

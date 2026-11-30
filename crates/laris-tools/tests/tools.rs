@@ -1,4 +1,4 @@
-//! One test group per tool: `Read`, `Write`, `Edit`, `Glob`, `Grep`, `Bash`, `save_memory`, `use_skill`, and
+//! One test group per client tool: the text editor, `glob`, `grep`, `bash`, `memory`, `use_skill`, and
 //! rewind. They run on a temporary project folder; nothing touches anything outside it.
 
 mod common;
@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 fn read_numbers_lines_and_honours_the_range() {
     let mut r = rig("read-range");
     r.write_file("a.txt", "one\ntwo\nthree\nfour\n");
-    let out = r.ok("Read", json!({"path": "a.txt", "offset": 2, "limit": 2}));
+    let out = r.ok(
+        "str_replace_based_edit_tool",
+        json!({"command": "view", "path": "a.txt", "view_range": [2, 3]}),
+    );
     assert_eq!(out["text"], "     2\ttwo\n     3\tthree");
     assert_eq!(out["total_lines"], 4);
     assert_eq!(
@@ -25,10 +28,19 @@ fn read_numbers_lines_and_honours_the_range() {
         !out["path"].as_str().expect("path").starts_with('/'),
         "never an absolute path"
     );
-    assert_eq!(r.ok("Read", json!({"path": "a.txt"}))["truncated"], false);
+    assert_eq!(
+        r.ok(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "a.txt"})
+        )["truncated"],
+        false
+    );
     // beyond the end: nothing, not a failure
     assert_eq!(
-        r.ok("Read", json!({"path": "a.txt", "offset": 99}))["text"],
+        r.ok(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "a.txt", "view_range": [99, -1]})
+        )["text"],
         ""
     );
 }
@@ -37,7 +49,10 @@ fn read_numbers_lines_and_honours_the_range() {
 fn read_never_returns_more_lines_than_the_setting_allows() {
     let mut r = rig_with("read-cap", |s| s.tools.read_max_lines = 3);
     r.write_file("long.txt", "1\n2\n3\n4\n5\n");
-    let out = r.ok("Read", json!({"path": "long.txt", "limit": 100}));
+    let out = r.ok(
+        "str_replace_based_edit_tool",
+        json!({"command": "view", "path": "long.txt", "view_range": [1, 100]}),
+    );
     assert_eq!(out["text"].as_str().expect("text").lines().count(), 3);
     assert_eq!(out["truncated"], true);
 }
@@ -52,28 +67,79 @@ fn read_refuses_secrets_binary_missing_large_folders_and_other_places() {
     std::fs::write(r.base.join("outside.txt"), "x").expect("outside");
     std::os::unix::fs::symlink(r.base.join("outside.txt"), r.project.join("link")).expect("link");
     std::os::unix::fs::symlink(r.project.join(".env"), r.project.join("innocent")).expect("link");
-    assert_eq!(r.code("Read", json!({"path": ".env"})), "denied");
-    assert_eq!(r.code("Read", json!({"path": "sub/key.pem"})), "denied");
     assert_eq!(
-        r.code("Read", json!({"path": "innocent"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": ".env"})
+        ),
+        "denied"
+    );
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "sub/key.pem"})
+        ),
+        "denied"
+    );
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "innocent"})
+        ),
         "denied",
         "a link to a secret is a secret"
     );
-    assert_eq!(r.code("Read", json!({"path": "bin.dat"})), "binary");
-    assert_eq!(r.code("Read", json!({"path": "big.txt"})), "too_large");
-    assert_eq!(r.code("Read", json!({"path": "missing.txt"})), "not_found");
-    assert_eq!(r.code("Read", json!({"path": "sub"})), "is_directory");
     assert_eq!(
-        r.code("Read", json!({"path": "../outside.txt"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "bin.dat"})
+        ),
+        "binary"
+    );
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "big.txt"})
+        ),
+        "too_large"
+    );
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "missing.txt"})
+        ),
+        "not_found"
+    );
+    // a folder is listed, its secrets left out
+    let listed = r.ok(
+        "str_replace_based_edit_tool",
+        json!({"command": "view", "path": "sub"}),
+    );
+    assert_eq!(listed["kind"], "directory");
+    assert!(!listed.to_string().contains("key.pem"), "{listed}");
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "../outside.txt"})
+        ),
         "outside_project"
     );
     assert_eq!(
-        r.code("Read", json!({"path": "link"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "link"})
+        ),
         "outside_project",
         "a link cannot leave"
     );
     let absolute = r.base.join("outside.txt");
-    assert_eq!(r.code("Read", json!({"path": absolute})), "outside_project");
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": absolute})
+        ),
+        "outside_project"
+    );
 }
 
 #[test]
@@ -87,10 +153,16 @@ fn an_additional_directory_is_readable_and_writable() {
         s.permissions.additional_directories = vec![extra_text]
     });
     let path = extra.join("n.txt");
-    assert_eq!(r.ok("Read", json!({"path": path}))["total_lines"], 1);
+    assert_eq!(
+        r.ok(
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": path})
+        )["total_lines"],
+        1
+    );
     r.ok(
-        "Write",
-        json!({"path": extra.join("m.txt"), "content": "x"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": extra.join("m.txt"), "file_text": "x"}),
     );
     assert!(extra.join("m.txt").is_file());
 }
@@ -101,8 +173,8 @@ fn an_additional_directory_is_readable_and_writable() {
 fn write_creates_overwrites_redacts_and_checkpoints() {
     let mut r = rig("write");
     let out = r.ok(
-        "Write",
-        json!({"path": "pkg/new.txt", "content": "print(1)\n"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "pkg/new.txt", "file_text": "print(1)\n"}),
     );
     assert_eq!(
         out,
@@ -111,8 +183,8 @@ fn write_creates_overwrites_redacts_and_checkpoints() {
     assert_eq!(r.read_file("pkg/new.txt"), "print(1)\n");
     assert_eq!(
         r.ok(
-            "Write",
-            json!({"path": "pkg/new.txt", "content": "print(2)\n"})
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "pkg/new.txt", "file_text": "print(2)\n"})
         )["created"],
         false
     );
@@ -126,7 +198,10 @@ fn write_creates_overwrites_redacts_and_checkpoints() {
         .into_iter()
         .map(|(_, t)| t)
         .collect();
-    assert_eq!(tools, ["Write", "Write"]);
+    assert_eq!(
+        tools,
+        ["str_replace_based_edit_tool", "str_replace_based_edit_tool"]
+    );
     assert!(
         !exists(&r.project.join("pkg/new.txt.laris-tmp")),
         "no temporary file is left"
@@ -141,10 +216,12 @@ fn write_runs_the_redactor_before_anything_is_stored() {
     let ctx = laris_tools::Context::new(&project, &laris_config::Settings::default())
         .expect("ctx")
         .with_redactor(Box::new(|t| t.replace("sk-secret", "[redacted]")));
-    let mut registry = laris_tools::Registry::with_local_tools(ctx);
+    let mut registry = laris_tools::Registry::client(ctx);
     registry.call(
-        "Write",
-        &common::args(json!({"path": "c.txt", "content": "key = sk-secret\n"})),
+        "str_replace_based_edit_tool",
+        &common::args(
+            json!({"command": "create", "path": "c.txt", "file_text": "key = sk-secret\n"}),
+        ),
     );
     assert_eq!(
         std::fs::read_to_string(project.join("c.txt")).expect("file"),
@@ -166,13 +243,16 @@ fn write_and_edit_never_touch_forbidden_places() {
         ("/etc/laris-test", "outside_project"),
     ] {
         assert_eq!(
-            r.code("Write", json!({"path": path, "content": "x"})),
+            r.code(
+                "str_replace_based_edit_tool",
+                json!({"command": "create", "path": path, "file_text": "x"})
+            ),
             code,
             "Write {path}"
         );
         let edit = r.code(
-            "Edit",
-            json!({"path": path, "old_string": "a", "new_string": "b"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": path, "old_str": "a", "new_str": "b"}),
         );
         assert!(edit == code || edit == "not_found", "Edit {path}: {edit}");
     }
@@ -202,17 +282,23 @@ fn write_cannot_follow_a_link_out_of_the_project() {
         .expect("dangling");
     assert_eq!(
         r.code(
-            "Write",
-            json!({"path": "sneaky/victim.txt", "content": "x"})
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "sneaky/victim.txt", "file_text": "x"})
         ),
         "outside_project"
     );
     assert_eq!(
-        r.code("Write", json!({"path": "file-link", "content": "x"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "file-link", "file_text": "x"})
+        ),
         "outside_project"
     );
     assert_eq!(
-        r.code("Write", json!({"path": "dangling", "content": "x"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "dangling", "file_text": "x"})
+        ),
         "outside_project"
     );
     assert_eq!(
@@ -227,11 +313,17 @@ fn write_refuses_a_folder_and_content_over_the_limit() {
     let mut r = rig_with("write-limit", |s| s.tools.edit_max_bytes = 10);
     r.write_file("d/x", "1");
     assert_eq!(
-        r.code("Write", json!({"path": "d", "content": "x"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "d", "file_text": "x"})
+        ),
         "is_directory"
     );
     assert_eq!(
-        r.code("Write", json!({"path": "big", "content": "01234567890"})),
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "big", "file_text": "01234567890"})
+        ),
         "too_large"
     );
     assert!(!exists(&r.project.join("big")));
@@ -243,12 +335,20 @@ fn write_refuses_a_folder_and_content_over_the_limit() {
 fn edit_needs_a_unique_exact_match() {
     let mut r = rig("edit");
     r.write_file("m.txt", "a = 1\nb = 2\na = 1\n");
-    let same =
-        |old: &str, new: &str| json!({"path": "m.txt", "old_string": old, "new_string": new});
-    assert_eq!(r.code("Edit", same("zzz", "y")), "not_found");
-    assert_eq!(r.code("Edit", same("b = 2", "b = 2")), "no_change");
-    assert_eq!(r.code("Edit", same("", "x")), "invalid_arguments");
-    let many = r.call("Edit", same("a = 1", "a = 9"));
+    let same = |old: &str, new: &str| json!({"command": "str_replace", "path": "m.txt", "old_str": old, "new_str": new});
+    assert_eq!(
+        r.code("str_replace_based_edit_tool", same("zzz", "y")),
+        "not_found"
+    );
+    assert_eq!(
+        r.code("str_replace_based_edit_tool", same("b = 2", "b = 2")),
+        "no_change"
+    );
+    assert_eq!(
+        r.code("str_replace_based_edit_tool", same("", "x")),
+        "invalid_arguments"
+    );
+    let many = r.call("str_replace_based_edit_tool", same("a = 1", "a = 9"));
     assert_eq!(many["error"]["code"], "not_unique");
     assert_eq!(many["error"]["matches"], 2);
     assert_eq!(
@@ -256,18 +356,23 @@ fn edit_needs_a_unique_exact_match() {
         "a = 1\nb = 2\na = 1\n",
         "nothing changed so far"
     );
-    assert_eq!(r.ok("Edit", same("b = 2", "b = 3"))["replacements"], 1);
-    assert_eq!(r.read_file("m.txt"), "a = 1\nb = 3\na = 1\n");
-    let all = r.ok(
-        "Edit",
-        json!({"path": "m.txt", "old_string": "a = 1", "new_string": "a = 9", "replace_all": true}),
+    assert_eq!(
+        r.ok("str_replace_based_edit_tool", same("b = 2", "b = 3"))["replacements"],
+        1
     );
-    assert_eq!(all["replacements"], 2);
-    assert_eq!(r.read_file("m.txt"), "a = 9\nb = 3\na = 9\n");
+    assert_eq!(r.read_file("m.txt"), "a = 1\nb = 3\na = 1\n");
+    // no replace_all: each place is named by its own context, as Claude's text editor asks
     assert_eq!(
         r.code(
-            "Edit",
-            json!({"path": "nope.txt", "old_string": "a", "new_string": "b"})
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": "m.txt", "old_str": "a = 1", "new_str": "a = 9", "replace_all": true})
+        ),
+        "invalid_arguments"
+    );
+    assert_eq!(
+        r.code(
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": "nope.txt", "old_str": "a", "new_str": "b"})
         ),
         "not_found"
     );
@@ -284,8 +389,8 @@ fn edit_keeps_the_file_mode_and_leaves_no_temporary_file() {
     )
     .expect("mode");
     r.ok(
-        "Edit",
-        json!({"path": "run.sh", "old_string": "a", "new_string": "b"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "str_replace", "path": "run.sh", "old_str": "a", "new_str": "b"}),
     );
     let mode = std::fs::metadata(r.project.join("run.sh"))
         .expect("meta")
@@ -314,7 +419,7 @@ fn glob_matches_patterns_and_skips_dependencies_git_and_secrets() {
     let mut r = rig("glob");
     tree(&r);
     let files = |r: &mut common::Rig, pattern: &str| -> Vec<String> {
-        let out = r.ok("Glob", json!({"pattern": pattern}));
+        let out = r.ok("glob", json!({"pattern": pattern}));
         out["files"]
             .as_array()
             .expect("files")
@@ -353,15 +458,15 @@ fn glob_matches_patterns_and_skips_dependencies_git_and_secrets() {
         Vec::<String>::new(),
         ".git is skipped"
     );
-    let inner = r.ok("Glob", json!({"pattern": "*.rs", "path": "src/util"}));
+    let inner = r.ok("glob", json!({"pattern": "*.rs", "path": "src/util"}));
     assert_eq!(inner["files"], json!(["src/util/mod.rs"]));
     assert_eq!(
-        r.code("Glob", json!({"pattern": "*", "path": "README.md"})),
+        r.code("glob", json!({"pattern": "*", "path": "README.md"})),
         "not_a_directory"
     );
-    assert_eq!(r.code("Glob", json!({"pattern": "[a"})), "invalid_pattern");
+    assert_eq!(r.code("glob", json!({"pattern": "[a"})), "invalid_pattern");
     assert_eq!(
-        r.code("Glob", json!({"pattern": "*", "path": ".."})),
+        r.code("glob", json!({"pattern": "*", "path": ".."})),
         "outside_project"
     );
 }
@@ -375,7 +480,7 @@ fn glob_is_cut_at_the_limit_and_hides_links_that_leave_the_project() {
     std::fs::write(r.base.join("outside.txt"), "x").expect("outside");
     std::os::unix::fs::symlink(r.base.join("outside.txt"), r.project.join("zz-link.txt"))
         .expect("link");
-    let out = r.ok("Glob", json!({"pattern": "*.txt"}));
+    let out = r.ok("glob", json!({"pattern": "*.txt"}));
     assert_eq!(out["files"], json!(["f0.txt", "f1.txt"]));
     assert_eq!(out["truncated"], true);
     let mut r2 = rig("glob-link");
@@ -383,7 +488,7 @@ fn glob_is_cut_at_the_limit_and_hides_links_that_leave_the_project() {
     std::os::unix::fs::symlink(r2.base.join("outside.txt"), r2.project.join("l.txt"))
         .expect("link");
     assert_eq!(
-        r2.ok("Glob", json!({"pattern": "*.txt"}))["files"],
+        r2.ok("glob", json!({"pattern": "*.txt"}))["files"],
         json!([])
     );
 }
@@ -392,7 +497,7 @@ fn glob_is_cut_at_the_limit_and_hides_links_that_leave_the_project() {
 fn grep_finds_lines_with_numbers_and_honours_filters() {
     let mut r = rig("grep");
     tree(&r);
-    let out = r.ok("Grep", json!({"pattern": "TODO"}));
+    let out = r.ok("grep", json!({"pattern": "TODO"}));
     let hits: Vec<(String, u64)> = out["matches"]
         .as_array()
         .expect("m")
@@ -413,22 +518,22 @@ fn grep_finds_lines_with_numbers_and_honours_filters() {
     );
     assert_eq!(out["truncated"], false);
     let folded = r.ok(
-        "Grep",
+        "grep",
         json!({"pattern": "todo", "ignore_case": true, "glob": "*.rs"}),
     );
     assert_eq!(folded["matches"].as_array().expect("m").len(), 2);
     let single = r.ok(
-        "Grep",
+        "grep",
         json!({"pattern": "util", "path": "src/util/mod.rs"}),
     );
     assert_eq!(single["matches"][0]["text"], "pub fn util() {}");
-    assert_eq!(r.code("Grep", json!({"pattern": "("})), "invalid_pattern");
+    assert_eq!(r.code("grep", json!({"pattern": "("})), "invalid_pattern");
     assert_eq!(
-        r.code("Grep", json!({"pattern": "x", "glob": "[a"})),
+        r.code("grep", json!({"pattern": "x", "glob": "[a"})),
         "invalid_pattern"
     );
     assert_eq!(
-        r.code("Grep", json!({"pattern": "x", "path": "../"})),
+        r.code("grep", json!({"pattern": "x", "path": "../"})),
         "outside_project"
     );
 }
@@ -442,7 +547,7 @@ fn grep_is_cut_at_the_limit_and_skips_large_files_and_long_lines_are_clipped() {
     r.write_file("many.txt", &"hit\n".repeat(10));
     r.write_file("huge.txt", &format!("hit {}\n", "x".repeat(1000)));
     r.write_file("long.txt", &format!("needle {}\n", "y".repeat(1000)));
-    let out = r.ok("Grep", json!({"pattern": "hit"}));
+    let out = r.ok("grep", json!({"pattern": "hit"}));
     assert_eq!(out["matches"].as_array().expect("m").len(), 3);
     assert_eq!(out["truncated"], true);
     assert!(
@@ -452,16 +557,16 @@ fn grep_is_cut_at_the_limit_and_skips_large_files_and_long_lines_are_clipped() {
             .iter()
             .all(|m| m["path"] != "huge.txt")
     );
-    let two = r.ok("Grep", json!({"pattern": "hit", "max_results": 2}));
+    let two = r.ok("grep", json!({"pattern": "hit", "max_results": 2}));
     assert_eq!(two["matches"].as_array().expect("m").len(), 2);
-    let long = r.ok("Grep", json!({"pattern": "needle", "path": "long.txt"}));
+    let long = r.ok("grep", json!({"pattern": "needle", "path": "long.txt"}));
     assert!(
         long["matches"].as_array().expect("m").is_empty(),
         "a file over the size limit is not searched"
     );
     let mut r = rig("grep-long");
     r.write_file("long.txt", &format!("needle {}\n", "y".repeat(1000)));
-    let clipped = r.ok("Grep", json!({"pattern": "needle"}));
+    let clipped = r.ok("grep", json!({"pattern": "needle"}));
     assert_eq!(
         clipped["matches"][0]["text"]
             .as_str()
@@ -477,30 +582,27 @@ fn grep_is_cut_at_the_limit_and_skips_large_files_and_long_lines_are_clipped() {
 #[test]
 fn bash_runs_a_command_and_reports_its_exit_code_and_merged_output() {
     let mut r = rig("bash");
-    let out = r.ok("Bash", json!({"command": "echo out; echo err >&2; exit 3"}));
+    let out = r.ok("bash", json!({"command": "echo out; echo err >&2; exit 3"}));
     assert_eq!(out["exit_code"], 3);
     assert_eq!(out["timed_out"], false);
     assert_eq!(out["output"], "out\nerr\n");
     assert_eq!(out["cwd"], ".");
     r.write_file("sub/f.txt", "x");
-    let inner = r.ok("Bash", json!({"command": "ls; pwd", "cwd": "sub"}));
+    // each command starts fresh in the project folder; another folder is a `cd`
+    let inner = r.ok("bash", json!({"command": "cd sub && ls"}));
     assert!(inner["output"].as_str().expect("o").starts_with("f.txt\n"));
-    assert_eq!(inner["cwd"], "sub");
     assert_eq!(
-        r.code("Bash", json!({"command": "true", "cwd": "../.."})),
-        "outside_project"
+        r.code("bash", json!({"command": "true", "cwd": "sub"})),
+        "invalid_arguments"
     );
-    assert_eq!(
-        r.code("Bash", json!({"command": "true", "cwd": "sub/f.txt"})),
-        "not_a_directory"
-    );
+    assert_eq!(r.ok("bash", json!({"restart": true}))["restarted"], true);
 }
 
 #[test]
 fn bash_ends_a_command_that_runs_too_long_with_everything_it_started() {
     let mut r = rig("bash-timeout");
     let started = Instant::now();
-    let out = r.ok("Bash", json!({"command": "echo start; (sleep 30; echo late > late.txt) & sleep 30", "timeout_s": 1}));
+    let out = r.ok("bash", json!({"command": "echo start; (sleep 30; echo late > late.txt) & sleep 30", "timeout_s": 1}));
     assert!(
         started.elapsed() < Duration::from_secs(20),
         "returned at the limit, not when the command ended"
@@ -519,7 +621,7 @@ fn bash_ends_a_command_that_runs_too_long_with_everything_it_started() {
 fn bash_asks_for_no_more_time_than_the_setting_allows() {
     let mut r = rig_with("bash-max", |s| s.tools.bash_max_timeout_seconds = 1.0);
     let started = Instant::now();
-    let out = r.ok("Bash", json!({"command": "sleep 20", "timeout_s": 100}));
+    let out = r.ok("bash", json!({"command": "sleep 20", "timeout_s": 100}));
     assert_eq!(out["timed_out"], true);
     assert!(started.elapsed() < Duration::from_secs(10));
 }
@@ -527,7 +629,7 @@ fn bash_asks_for_no_more_time_than_the_setting_allows() {
 #[test]
 fn bash_output_is_cut_and_a_noisy_command_does_not_hang() {
     let mut r = rig_with("bash-out", |s| s.tools.bash_output_max_chars = 50);
-    let out = r.ok("Bash", json!({"command": "yes line | head -c 3000000"}));
+    let out = r.ok("bash", json!({"command": "yes line | head -c 3000000"}));
     let text = out["output"].as_str().expect("o");
     assert!(text.ends_with("… (output truncated)"));
     assert_eq!(
@@ -543,7 +645,7 @@ fn bash_gets_a_clean_environment_plus_the_settings_env() {
         s.env.insert("LARIS_TEST_VALUE".to_owned(), "42".to_owned());
     });
     let out = r.ok(
-        "Bash",
+        "bash",
         json!({"command": "echo \"[$LARIS_TEST_VALUE][${CARGO_MANIFEST_DIR:-unset}]\""}),
     );
     assert_eq!(
@@ -552,66 +654,102 @@ fn bash_gets_a_clean_environment_plus_the_settings_env() {
     );
     let mut inherit = rig_with("bash-inherit", |s| s.sandbox.inherit_env = true);
     let out = inherit.ok(
-        "Bash",
+        "bash",
         json!({"command": "echo \"${CARGO_MANIFEST_DIR:-unset}\""}),
     );
     assert_ne!(out["output"], "unset\n");
 }
 
-// -- save_memory and use_skill -----------------------------------------------------------------
+// -- memory and use_skill ----------------------------------------------------------------------
 
 #[test]
-fn save_memory_creates_appends_replaces_and_checks_the_name() {
+fn memory_views_creates_edits_renames_and_deletes_under_its_root() {
     let mut r = rig("memory");
-    let made = r.ok(
-        "save_memory",
-        json!({"name": "style", "content": "  use tabs  "}),
-    );
-    assert_eq!(made, json!({"path": "memory/style.md", "mode": "created"}));
+    let call = |command: &str, rest: serde_json::Value| {
+        let mut v = rest;
+        v["command"] = json!(command);
+        v
+    };
     assert_eq!(
-        r.ok(
-            "save_memory",
-            json!({"name": "style.md", "content": "no semicolons"})
-        )["mode"],
-        "appended"
+        r.ok("memory", call("view", json!({"path": "/memories"})))["entries"],
+        json!([])
+    );
+    let made = r.ok(
+        "memory",
+        call(
+            "create",
+            json!({"path": "/memories/style.md", "file_text": "use tabs\n"}),
+        ),
+    );
+    assert_eq!(made["path"], "/memories/style.md");
+    assert_eq!(
+        r.code(
+            "memory",
+            call(
+                "create",
+                json!({"path": "/memories/style.md", "file_text": "x"})
+            )
+        ),
+        "already_exists"
+    );
+    r.ok(
+        "memory",
+        call(
+            "insert",
+            json!({"path": "/memories/style.md", "insert_line": 1, "insert_text": "no semicolons"}),
+        ),
+    );
+    r.ok(
+        "memory",
+        call(
+            "str_replace",
+            json!({"path": "/memories/style.md", "old_str": "tabs", "new_str": "spaces"}),
+        ),
     );
     let file = r.base.join("memory/style.md");
     assert_eq!(
         std::fs::read_to_string(&file).expect("file"),
-        "use tabs\n\nno semicolons\n"
+        "use spaces\nno semicolons\n"
     );
-    assert_eq!(
-        r.ok(
-            "save_memory",
-            json!({"name": "style", "content": "fresh", "append": false})
-        )["mode"],
-        "replaced"
+    let listed = r.ok("memory", call("view", json!({"path": "/memories"})));
+    assert_eq!(listed["entries"][0]["path"], "/memories/style.md");
+    let seen = r.ok(
+        "memory",
+        call("view", json!({"path": "/memories/style.md"})),
     );
-    assert_eq!(std::fs::read_to_string(&file).expect("file"), "fresh\n");
-    for bad in ["../x", "Upper", "a/b", "", "-x", &"n".repeat(65)] {
+    assert_eq!(seen["text"], "     1\tuse spaces\n     2\tno semicolons");
+    r.ok(
+        "memory",
+        call(
+            "rename",
+            json!({"old_path": "/memories/style.md", "new_path": "/memories/code/style.md"}),
+        ),
+    );
+    assert!(!file.exists() && r.base.join("memory/code/style.md").is_file());
+    r.ok(
+        "memory",
+        call("delete", json!({"path": "/memories/code/style.md"})),
+    );
+    assert!(!r.base.join("memory/code/style.md").exists());
+    for bad in ["/etc/passwd", "/memories/../x", "memories/a", "/memoriesx"] {
         assert_eq!(
-            r.code("save_memory", json!({"name": bad, "content": "x"})),
-            "invalid_arguments",
+            r.code(
+                "memory",
+                call("create", json!({"path": bad, "file_text": "x"}))
+            ),
+            "outside_memory",
             "{bad}"
         );
     }
-    assert_eq!(
-        r.code("save_memory", json!({"name": "ok", "content": "  "})),
-        "invalid_arguments"
-    );
-    assert!(!exists(&r.base.join("x.md")));
+    assert!(!r.base.join("x").exists());
 }
 
 #[test]
-fn save_memory_is_off_without_a_memory_folder() {
+fn memory_is_not_offered_without_a_memory_folder() {
     let base = common::temp_dir("no-memory");
     let ctx = laris_tools::Context::new(&base, &laris_config::Settings::default()).expect("ctx");
-    let mut registry = laris_tools::Registry::with_local_tools(ctx);
-    let out = registry.call(
-        "save_memory",
-        &common::args(json!({"name": "a", "content": "b"})),
-    );
-    assert_eq!(out["error"]["code"], "no_memory");
+    let registry = laris_tools::Registry::client(ctx);
+    assert!(registry.info("memory").is_none());
 }
 
 fn skill(r: &common::Rig, name: &str, front: &str, body: &str) {
@@ -689,12 +827,21 @@ fn rewind_undoes_edits_newest_first_and_removes_files_that_were_created() {
     let mut r = rig("rewind");
     r.write_file("a.txt", "v0\n");
     r.ok(
-        "Edit",
-        json!({"path": "a.txt", "old_string": "v0", "new_string": "v1"}),
+        "str_replace_based_edit_tool",
+        json!({"command": "str_replace", "path": "a.txt", "old_str": "v0", "new_str": "v1"}),
     );
-    r.ok("Write", json!({"path": "a.txt", "content": "v2\n"}));
-    r.ok("Write", json!({"path": "new/b.txt", "content": "b\n"}));
-    r.ok("save_memory", json!({"name": "n", "content": "remember"}));
+    r.ok(
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "a.txt", "file_text": "v2\n"}),
+    );
+    r.ok(
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": "new/b.txt", "file_text": "b\n"}),
+    );
+    r.ok(
+        "memory",
+        json!({"command": "create", "path": "/memories/n.md", "file_text": "remember\n"}),
+    );
 
     let done = r.registry.rewind(Some(2)).expect("rewind");
     let status: Vec<(&str, &str)> = done
@@ -733,8 +880,8 @@ fn rewind_never_writes_where_a_tool_could_not_and_checkpoints_are_capped() {
     let mut r = rig_with("rewind-cap", |s| s.tools.checkpoint_keep = 2);
     for n in 0..4 {
         r.ok(
-            "Write",
-            json!({"path": format!("f{n}.txt"), "content": "x"}),
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": format!("f{n}.txt"), "file_text": "x"}),
         );
     }
     let kept: Vec<_> = r
@@ -753,7 +900,7 @@ fn rewind_never_writes_where_a_tool_could_not_and_checkpoints_are_capped() {
     let evil = r.project.join(".git/config");
     std::fs::write(&evil, "original").expect("git config");
     std::fs::write(folder.join("9.blob"), "planted").expect("blob");
-    let line = json!({"seq": 9, "path": evil.to_string_lossy(), "existed": true, "tool": "Write"});
+    let line = json!({"seq": 9, "path": evil.to_string_lossy(), "existed": true, "tool": "str_replace_based_edit_tool"});
     let mut index = std::fs::read_to_string(folder.join("index.jsonl")).expect("index");
     index.push_str(&format!("{line}\n"));
     std::fs::write(folder.join("index.jsonl"), index).expect("index");
@@ -767,7 +914,7 @@ fn rewind_never_writes_where_a_tool_could_not_and_checkpoints_are_capped() {
 fn rewind_without_checkpoints_is_a_typed_error() {
     let base = common::temp_dir("no-checkpoints");
     let ctx = laris_tools::Context::new(&base, &laris_config::Settings::default()).expect("ctx");
-    let registry = laris_tools::Registry::with_local_tools(ctx);
+    let registry = laris_tools::Registry::client(ctx);
     assert_eq!(
         registry.rewind(None).expect_err("none").code,
         "no_checkpoints"

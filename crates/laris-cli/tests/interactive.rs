@@ -186,7 +186,7 @@ fn scripted_handle(
             .map_err(|e| e.to_string())?
             .with_checkpoints(space.join("checkpoints"));
         let scope = ctx.scope.clone();
-        let registry = SharedRegistry(Rc::new(RefCell::new(Registry::with_local_tools(ctx))));
+        let registry = SharedRegistry(Rc::new(RefCell::new(Registry::client(ctx))));
         let engine = Arc::new(engine(&started, &options, scope)?);
         let schemas = registry.0.borrow().schemas();
         let gate = PolicyGate::new(
@@ -357,7 +357,11 @@ fn typing_while_the_agent_works_queues_the_messages_in_order() {
 // ---------------------------------------------------------------- approvals
 
 fn write_call(id: &str, path: &str, content: &str) -> ToolCall {
-    call(id, "Write", json!({"path": path, "content": content}))
+    call(
+        id,
+        "str_replace_based_edit_tool",
+        json!({"command": "create", "path": path, "file_text": content}),
+    )
 }
 
 #[test]
@@ -374,7 +378,10 @@ fn an_approved_write_happens_after_the_person_says_yes() {
     send(&mut c, "write a note");
     until(&mut c, "the approval", |c| c.app.approval().is_some());
     let asking = screen(&c);
-    assert!(asking.contains("Allow Write?"), "{asking}");
+    assert!(
+        asking.contains("Allow str_replace_based_edit_tool?"),
+        "{asking}"
+    );
     assert!(
         !rig.project.join("a.txt").exists(),
         "nothing is written before the answer"
@@ -470,8 +477,8 @@ fn the_request_carries_a_diff_of_the_change() {
         vec![
             use_tool(vec![call(
                 "e1",
-                "Edit",
-                json!({"path": "a.txt", "old_string": "old", "new_string": "new"}),
+                "str_replace_based_edit_tool",
+                json!({"command": "str_replace", "path": "a.txt", "old_str": "old", "new_str": "new"}),
             )]),
             say("Edited."),
         ],
@@ -605,7 +612,7 @@ fn bang_runs_a_shell_command_shows_it_and_tells_the_model_next_time() {
     idle(&mut c);
     let text = screen(&c);
     assert!(
-        text.contains("● Bash(command: \"echo hello-from-shell\")"),
+        text.contains("● bash(command: \"echo hello-from-shell\")"),
         "{text}"
     );
     assert!(text.contains("hello-from-shell"), "{text}");
@@ -870,10 +877,10 @@ fn the_person_closing_the_interface_refuses_a_waiting_approval() {
     let (answers, answered) = std::sync::mpsc::channel();
     let approver = ChannelApprover::new(events, answered);
     let request = ApprovalRequest {
-        tool: "Write".into(),
+        tool: "str_replace_based_edit_tool".into(),
         arguments: Map::new(),
         reason: String::new(),
-        suggested_rule: "Write".into(),
+        suggested_rule: "str_replace_based_edit_tool".into(),
         preview: None,
     };
     drop(answers);
@@ -902,7 +909,7 @@ fn an_answer_to_an_older_request_does_not_answer_the_new_one() {
     let (answers, answered) = std::sync::mpsc::channel();
     let approver = ChannelApprover::new(events, answered);
     let request = ApprovalRequest {
-        tool: "Write".into(),
+        tool: "str_replace_based_edit_tool".into(),
         arguments: Map::new(),
         reason: String::new(),
         suggested_rule: String::new(),

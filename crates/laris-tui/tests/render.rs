@@ -268,27 +268,33 @@ fn tool_calls_and_their_errors_are_not_drawn() {
     for (id, code) in [("a", "too_many_calls"), ("b", "not_found")] {
         a.update(Input::Event(Event::ToolCall {
             id: id.into(),
-            name: "Read".into(),
+            name: "str_replace_based_edit_tool".into(),
             arguments: serde_json::from_value(serde_json::json!({"path": id})).unwrap(),
         }));
         a.update(Input::Event(Event::ToolResult {
             id: id.into(),
-            name: "Read".into(),
+            name: "str_replace_based_edit_tool".into(),
             result: serde_json::json!({"error": {"code": code, "message": "m"}}),
         }));
     }
     a.update(Input::Event(Event::ToolCall {
         id: "c".into(),
-        name: "Edit".into(),
+        name: "str_replace_based_edit_tool".into(),
         arguments: serde_json::from_value(serde_json::json!({"path": "x.txt"})).unwrap(),
     }));
     a.update(Input::Event(Event::ToolResult {
         id: "c".into(),
-        name: "Edit".into(),
+        name: "str_replace_based_edit_tool".into(),
         result: serde_json::json!({"path": "x.txt", "diff": "--- a/x.txt\n+++ b/x.txt\n-old\n+new\n"}),
     }));
     let text = ansi(&a.layout(80).all(), false);
-    for hidden in ["too_many_calls", "not_found", "Read", "path: a", "Edit("] {
+    for hidden in [
+        "too_many_calls",
+        "not_found",
+        "str_replace_based_edit_tool",
+        "path: a",
+        "Edit(",
+    ] {
         assert!(!text.contains(hidden), "{hidden} is drawn: {text}");
     }
     assert!(
@@ -313,7 +319,7 @@ fn what_the_core_sends_cannot_move_the_cursor_or_paint_outside_the_interface() {
         },
         Event::ToolResult {
             id: "t".into(),
-            name: "Bash".into(),
+            name: "bash".into(),
             result: serde_json::json!({"error": {"code": "x", "message": hostile}}),
         },
         Event::Error {

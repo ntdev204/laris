@@ -38,13 +38,13 @@ fn type_text(app: &mut App, text: &str) {
 fn request(scopes: &[&str], diff: &str) -> Event {
     Event::PermissionRequest {
         id: "p1".into(),
-        tool: "Write".into(),
+        tool: "str_replace_based_edit_tool".into(),
         arguments: json!({"path": "a.txt"})
             .as_object()
             .cloned()
             .unwrap_or_default(),
         reason: "writes a file".into(),
-        rule: "Write(a.txt)".into(),
+        rule: "str_replace_based_edit_tool(a.txt)".into(),
         diff: diff.into(),
         scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
     }
@@ -78,10 +78,10 @@ fn an_approval_shows_the_call_the_diff_and_the_choices_in_place_of_the_input_box
         );
         let screen = a.screen_text(width);
         for want in [
-            "Allow Write?",
+            "Allow str_replace_based_edit_tool?",
             "path: \"a.txt\"",
             "writes a file",
-            "rule: Write(a.txt)",
+            "rule: str_replace_based_edit_tool(a.txt)",
             "+2 −1",
             "-old",
             "+new",
@@ -174,7 +174,10 @@ fn an_answered_approval_leaves_its_diff_and_the_answer_in_the_conversation() {
             .any(|i| matches!(i, Item::Diff(d) if d == DIFF))
     );
     let screen = a.screen_text(80);
-    assert!(screen.contains("Write: No"), "{screen}");
+    assert!(
+        screen.contains("str_replace_based_edit_tool: No"),
+        "{screen}"
+    );
     assert!(screen.contains("+new"), "{screen}");
     assert!(
         screen.contains("Type a message"),

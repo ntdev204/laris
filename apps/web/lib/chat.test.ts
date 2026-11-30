@@ -60,7 +60,7 @@ test("sends text file contents and excludes an interrupted assistant turn", asyn
 });
 
 test("passes on what the server searched and read, and its report", async () => {
-  const tools = [{ name: "PaperSearch", input: "rag", ok: true, sources: [{ title: "A", url: "https://a.org" }] }];
+  const tools = [{ name: "paper_search", input: "rag", ok: true, sources: [{ title: "A", url: "https://a.org" }] }];
   const content = `data: ${JSON.stringify({ choices: [], laris: { server_tools: tools } })}\n\n`
     + `data: ${JSON.stringify({ choices: [], laris: { server_tools: tools, gap_report: "# R" } })}\n\n`
     + 'data: {"choices":[{"index":0,"delta":{"content":"Xong"}}]}\n\ndata: [DONE]\n\n';

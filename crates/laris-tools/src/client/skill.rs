@@ -1,9 +1,10 @@
-//! `save_memory` and `use_skill`.
+//! `use_skill`: a skill's instructions and the files beside them (custom client tool).
 
-use crate::args::{object_schema, opt_bool, opt_string, string};
+use super::edit::read_text;
+use crate::args::{object_schema, opt_string, string};
 use crate::context::Context;
 use crate::error::ToolError;
-use crate::files::{read_text, write_atomic};
+use crate::names::USE_SKILL;
 use crate::registry::LocalTool;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -11,87 +12,18 @@ use std::sync::Arc;
 
 type Args = Map<String, Value>;
 
-/// A memory or skill name: lowercase letters, digits, `-` and `_` (`_` only for memory), starting with a letter or
-/// digit, at most 64 characters.
-fn valid_name(name: &str, underscore: bool) -> bool {
+/// A skill name: lowercase letters, digits and `-`, starting with a letter or digit, at most 64 characters.
+fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && name.len() <= 64
-        && chars.all(|c| {
-            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || (underscore && c == '_')
-        })
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-pub(crate) fn tools(ctx: &Arc<Context>) -> Vec<LocalTool> {
-    vec![save_memory(ctx), use_skill(ctx)]
-}
-
-fn save_memory(ctx: &Arc<Context>) -> LocalTool {
-    let ctx = Arc::clone(ctx);
-    LocalTool::new(
-        "save_memory",
-        "Save a short note to the project memory folder (needs approval).",
-        object_schema(
-            json!({"name": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "boolean"}}),
-            &["name", "content"],
-        ),
-        true,
-        false,
-        move |args: &Args| {
-            let Some(folder) = &ctx.memory_dir else {
-                return Err(ToolError::new(
-                    "no_memory",
-                    "there is no memory folder for this project",
-                ));
-            };
-            let raw = string(args, "name")?.trim();
-            let name = raw.strip_suffix(".md").unwrap_or(raw);
-            if !valid_name(name, true) {
-                return Err(ToolError::new(
-                    "invalid_arguments",
-                    "name: lowercase letters, digits, - or _ (at most 64)",
-                ));
-            }
-            let content = (ctx.redact)(string(args, "content")?.trim());
-            if content.is_empty() {
-                return Err(ToolError::new(
-                    "invalid_arguments",
-                    "content must not be empty",
-                ));
-            }
-            let path = folder.join(format!("{name}.md"));
-            let existing = path
-                .is_file()
-                .then(|| read_text(&path, ctx.limits.edit_max_bytes))
-                .transpose()?;
-            let append = opt_bool(args, "append").unwrap_or(true);
-            let (text, mode) = match existing {
-                Some(old) if append => (format!("{}\n\n{content}\n", old.trim_end()), "appended"),
-                Some(_) => (format!("{content}\n"), "replaced"),
-                None => (format!("{content}\n"), "created"),
-            };
-            if text.len() as u64 > ctx.limits.edit_max_bytes {
-                return Err(ToolError::new(
-                    "too_large",
-                    "the memory note would be too large",
-                ));
-            }
-            let saved = ctx
-                .checkpoints
-                .as_ref()
-                .map(|c| c.record(&path, "save_memory"))
-                .transpose()?;
-            if let Err(error) = write_atomic(&path, &text) {
-                if let (Some(c), Some(seq)) = (&ctx.checkpoints, saved) {
-                    c.discard(seq);
-                }
-                return Err(error);
-            }
-            Ok(json!({"path": format!("memory/{name}.md"), "mode": mode}))
-        },
-    )
+pub(crate) fn tool(ctx: &Arc<Context>) -> LocalTool {
+    use_skill(ctx)
 }
 
 /// A skill: `<folder>/<name>/SKILL.md` with `name` and `description` in the front matter.
@@ -183,7 +115,7 @@ fn references(folder: &Path) -> Vec<Value> {
 fn use_skill(ctx: &Arc<Context>) -> LocalTool {
     let ctx = Arc::clone(ctx);
     LocalTool::new(
-        "use_skill",
+        USE_SKILL,
         "Load a skill's instructions (see the Skills list in the system prompt).",
         object_schema(
             json!({"name": {"type": "string"}, "arguments": {"type": "string"}}),
@@ -205,7 +137,7 @@ fn use_skill(ctx: &Arc<Context>) -> LocalTool {
                     .filter_map(Result::ok)
                     .filter(|e| e.path().join("SKILL.md").is_file())
                     .filter_map(|e| e.file_name().into_string().ok())
-                    .filter(|n| valid_name(n, false))
+                    .filter(|n| valid_name(n))
                     .collect();
                 names.sort();
                 if names.contains(&wanted) {

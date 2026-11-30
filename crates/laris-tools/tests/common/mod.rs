@@ -37,7 +37,7 @@ pub fn rig_with(name: &str, change: impl FnOnce(&mut Settings)) -> Rig {
     Rig {
         base,
         project,
-        registry: Registry::with_local_tools(ctx),
+        registry: Registry::client(ctx),
     }
 }
 
