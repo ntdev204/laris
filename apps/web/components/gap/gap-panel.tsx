@@ -7,8 +7,9 @@ import { useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronDown, CircleAlert, Download, FileSearch, FileText, Quote } from "lucide-react";
 import Markdown from "react-markdown";
 import { answerSource, rehypePlugins, remarkPlugins } from "@/lib/markdown";
+import { KnowledgeGraph } from "@/components/gap/knowledge-graph";
 import {
-  allSummaries, conceptRows, facetLabels, foundLabels, linkRows, plain, rankedGaps, reasonLabels, relationLabels,
+  allSummaries, conceptRows, facetLabels, foundLabels, linkRows, paperHeading, plain, rankedGaps, reasonLabels, relationLabels,
   ruleLabels, summaryFileName, verbatim,
   type GapAnalysis, type GapFound, type PaperSummary,
 } from "@/lib/gap-view";
@@ -175,10 +176,13 @@ export function GapPanel({ analysis, report, summaries }: {
   // until the viewer picks a tab, the first one shows: the summaries while papers are read, the gaps once analysed
   const [picked, setTab] = useState<Tab | null>(null);
   const [open, setOpen] = useState(true);
+  const [linkView, setLinkView] = useState<"graph" | "table">("graph");
   if (!analysis && !report && !summaries?.length) return null;
   const tab = picked && tabs.some(([key]) => key === picked) ? picked : tabs[0][0];
   const c = analysis?.counts ?? {};
   const quotesOk = (c.quotes_verbatim ?? 0) + (c.quotes_normalized ?? 0);
+  // the heading is the paper read (T302); the kind of analysis and its scope go below it
+  const heading = paperHeading(analysis?.papers ?? summaries ?? []);
 
   return (
     <section className="gap-panel" aria-label="Phân tích khoảng trống nghiên cứu">
@@ -188,9 +192,12 @@ export function GapPanel({ analysis, report, summaries }: {
           <FileSearch className="size-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Phân tích khoảng trống nghiên cứu</span>
+          <span className="block text-sm font-semibold leading-snug">
+            {heading?.title ?? analysis?.title ?? "Phân tích khoảng trống nghiên cứu"}
+            {!!heading?.others && <span className="font-normal text-muted-foreground"> và {heading.others} bài khác</span>}
+          </span>
           <span className="block text-xs text-muted-foreground">
-            {analysis?.title ? `${analysis.title} · ` : ""}
+            {heading ? "Phân tích khoảng trống nghiên cứu · " : ""}
             {analysis ? "khoảng trống trong các bài đã đọc, không phải toàn bộ tài liệu"
               : `đã đọc và tóm tắt ${summaries?.length ?? 0} bài, đang đọc tiếp…`}
           </span>
@@ -237,13 +244,25 @@ export function GapPanel({ analysis, report, summaries }: {
             )}
             {analysis && tab === "concepts" && <Concepts analysis={analysis} />}
             {analysis && tab === "links" && (
-              <Table head={["Bài", "Quan hệ", "Khái niệm"]} wide={[2]}
-                rows={linkRows(analysis).map((l) => [
-                  <b key="p">{l.paper}</b>, relationLabels[l.relation] ?? l.relation,
-                  <span key="c" className="flex flex-wrap gap-1">
-                    {l.concepts.map((c) => <span key={c} className="gap-pill gap-pill-muted">{c}</span>)}
-                  </span>,
-                ])} />
+              <div className="space-y-2">
+                <div className="flex gap-1 text-xs" role="group" aria-label="Cách xem liên kết">
+                  {(["graph", "table"] as const).map((v) => (
+                    <button key={v} type="button" data-active={linkView === v} onClick={() => setLinkView(v)}
+                      className="rounded-full border px-2.5 py-1 data-[active=true]:bg-foreground data-[active=true]:text-background">
+                      {v === "graph" ? "Đồ thị" : "Bảng"}
+                    </button>
+                  ))}
+                </div>
+                {linkView === "graph" ? <KnowledgeGraph analysis={analysis} /> : (
+                  <Table head={["Bài", "Quan hệ", "Khái niệm"]} wide={[2]}
+                    rows={linkRows(analysis).map((l) => [
+                      <b key="p">{l.paper}</b>, relationLabels[l.relation] ?? l.relation,
+                      <span key="c" className="flex flex-wrap gap-1">
+                        {l.concepts.map((c) => <span key={c} className="gap-pill gap-pill-muted">{c}</span>)}
+                      </span>,
+                    ])} />
+                )}
+              </div>
             )}
             {analysis && tab === "ranking" && (
               <Table head={["Hạng", "KT", "Luật", "Số bài", "w₁·bài", "w₂·[G1∨G2]", "Trích kiểm chứng", "w₃·trích", "−w₄·[1 bài]", "s(g)", "Phát biểu"]}

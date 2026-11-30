@@ -331,3 +331,115 @@
 .prose ol { list-style: decimal; padding-left: 1.25rem; margin: 0.4rem 0; }
 .prose table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.8rem; }
 .prose th, .prose td { border: 1px solid var(--border, #ddd); padding: 0.2rem 0.4rem; text-align: left; vertical-align: top; }
+
+/* the knowledge links as a graph of neurons (T302) */
+:root {
+  --kg-paper: var(--primary);
+  --kg-method: #2563eb;
+  --kg-setting: #0d9488;
+  --kg-issue: #d97706;
+  --kg-link: #a1a1aa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kg-method: #60a5fa;
+    --kg-setting: #2dd4bf;
+    --kg-issue: #fbbf24;
+    --kg-link: #52525b;
+  }
+}
+
+.kg-legend {
+  @apply mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground;
+}
+
+.kg-legend > span {
+  @apply inline-flex items-center gap-1.5;
+}
+
+.kg-dot {
+  @apply inline-block size-2.5 shrink-0 rounded-full;
+  background: currentColor;
+}
+
+.kg-dot.kg-paper, .kg circle.kg-paper { color: var(--kg-paper); fill: var(--kg-paper); background: var(--kg-paper); }
+.kg-dot.kg-method, .kg circle.kg-method { color: var(--kg-method); fill: var(--kg-method); background: var(--kg-method); }
+.kg-dot.kg-setting, .kg circle.kg-setting { color: var(--kg-setting); fill: var(--kg-setting); background: var(--kg-setting); }
+.kg-dot.kg-issue, .kg circle.kg-issue { color: var(--kg-issue); fill: var(--kg-issue); background: var(--kg-issue); }
+.kg circle.kg-other { fill: var(--muted-foreground); }
+
+.kg-stage {
+  @apply relative h-[26rem] overflow-hidden rounded-xl border;
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--muted-foreground) 22%, transparent) 1px, transparent 0)
+    0 0 / 22px 22px,
+    var(--background);
+}
+
+.kg-stage svg {
+  @apply size-full cursor-grab touch-none select-none;
+}
+
+.kg-stage svg:active {
+  @apply cursor-grabbing;
+}
+
+.kg-link {
+  stroke: var(--kg-link);
+  stroke-width: 1;
+  stroke-opacity: 0.7;
+  transition: stroke-opacity 0.15s;
+}
+
+.kg-link.kg-lit {
+  stroke: var(--primary);
+  stroke-width: 1.6;
+  stroke-opacity: 1;
+}
+
+.kg-node {
+  @apply cursor-pointer outline-none;
+  transition: opacity 0.15s;
+}
+
+.kg-node circle {
+  stroke: var(--background);
+  stroke-width: 2;
+  transition: filter 0.15s;
+}
+
+.kg-node:hover circle, .kg-node:focus-visible circle, .kg-node.kg-selected circle {
+  stroke: var(--foreground);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--primary) 60%, transparent));
+}
+
+.kg-label {
+  fill: var(--foreground);
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: var(--background);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.kg-dim {
+  opacity: 0.15;
+}
+
+.kg-card {
+  @apply absolute top-2 right-2 w-72 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-3 shadow-lg;
+}
+
+.kg-neighbour {
+  @apply flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-secondary;
+}
+
+/* the files of a chat, beside it (T302) */
+.files-panel {
+  @apply flex w-72 shrink-0 flex-col border-l bg-sidebar xl:w-80;
+}
+
+.file-row {
+  @apply flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-sidebar-accent;
+}

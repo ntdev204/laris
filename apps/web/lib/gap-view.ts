@@ -156,3 +156,10 @@ export function linkRows(analysis: GapAnalysis): { paper: string; relation: stri
 function byId(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true });
 }
+
+/** The heading of an analysis (T302): the title of the paper it read, or of the first one with the number of the
+ * others. Null before any paper is known. */
+export function paperHeading(papers: { title: string }[]): { title: string; others: number } | null {
+  const titles = papers.map((p) => p.title.trim()).filter(Boolean);
+  return titles.length ? { title: titles[0], others: titles.length - 1 } : null;
+}
