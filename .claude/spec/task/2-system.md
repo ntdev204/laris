@@ -2544,3 +2544,20 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
   upload và file do hệ thống tạo; liên kết tri thức phải biểu diễn dạng mạng nơ ron và phải bấm vào được từng nơ ron
   (giống obsidian); trong response không cần 5. Không đọc (Not read)"). No new dependency: the graph is drawn by hand.
 
+### T303 — The server tools start in the read-only container; the browser reads whole pages in the web chat
+- Requirements: SR-C7
+- Depends: T302
+- Deliverables:
+  - Docker: the server gets a `/tmp` tmpfs (512 MiB) under the server tools; without it the server did not start
+    (`server tools: Read-only file system`), the image stays read-only
+  - Server: browser results have their own limit `LARIS_SERVER__BROWSER_RESULT_CHARS` (16000) and go to the model
+    as page text, not JSON-escaped; the 4000 of search results cut a Hacker News snapshot after two titles
+  - Web: labels for every `browser_*`; `trailSummary` ("Đã dùng trình duyệt · N thao tác"); test in
+    `lib/chat.test.ts`
+  - Live, in the web chat against the restarted Docker stack: example.com, click "Learn more", IANA's page
+    summarised; Hacker News, the first three titles
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`,
+  `npm test`, `tsc --noEmit`, `npm run build`
+- Status: done
+- Note: 2026-11-30 (owner: "khởi động lại toàn bộ server (docker) và chạy trên web chat"). The public address
+  (Tailscale Funnel to 127.0.0.1:38880) answers 502: nothing of this stack listens there; the test used port 38443.

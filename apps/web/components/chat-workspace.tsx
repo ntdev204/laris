@@ -34,6 +34,7 @@ import {
   fileAccept, makeRequest, readAttachment, streamReply, type Attachment, type Chat, type GapAnalysis, type Message, type PaperSummary,
   type StemStep,
   type ToolRecord,
+  trailSummary,
 } from "@/lib/chat";
 import { chatFiles } from "@/lib/files";
 import { readHistory, writeHistory } from "@/lib/history";
@@ -107,6 +108,22 @@ const toolLabels: Record<string, string> = {
   web_fetch: "Đọc",
   code_execution: "Chạy mã",
   advisor: "Hỏi cố vấn",
+  browser_navigate: "Trình duyệt: mở trang",
+  browser_read_page: "Trình duyệt: xem trang",
+  browser_get_page_text: "Trình duyệt: đọc chữ",
+  browser_left_click: "Trình duyệt: bấm",
+  browser_right_click: "Trình duyệt: bấm chuột phải",
+  browser_double_click: "Trình duyệt: bấm đúp",
+  browser_hover: "Trình duyệt: rê chuột",
+  browser_scroll_to: "Trình duyệt: cuộn tới",
+  browser_type: "Trình duyệt: gõ",
+  browser_key: "Trình duyệt: phím",
+  browser_form_input: "Trình duyệt: điền biểu mẫu",
+  browser_wait: "Trình duyệt: chờ",
+  browser_new_tab: "Trình duyệt: tab mới",
+  browser_list_tabs: "Trình duyệt: các tab",
+  browser_switch_tab: "Trình duyệt: đổi tab",
+  browser_close_tab: "Trình duyệt: đóng tab",
   analyze_research_gaps: "Phân tích khoảng trống (G1–G4)",
   ReadDocument: "Đọc và tóm tắt tệp đính kèm",
 };
@@ -114,14 +131,12 @@ const toolLabels: Record<string, string> = {
 /** What the server searched and read for an answer, as one quiet line that opens to the list. */
 function ToolTrail({ tools, running }: { tools?: ToolRecord[]; running?: boolean }) {
   if (!tools?.length) return null;
-  const read = tools.filter((t) => t.name === "web_fetch" && t.ok).length;
-  const searched = tools.filter((t) => t.name === "paper_search" || t.name === "web_search").length;
   return (
     <details className="trail group" open={running}>
       <summary>
         {running ? <Loader2 className="size-3.5 animate-spin" /> : <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />}
         <Globe className="size-3.5" />
-        {running ? "Đang tìm và đọc" : "Đã tìm và đọc"} · {searched} lượt tìm · {read} tài liệu
+        {trailSummary(tools, running)}
       </summary>
       <ol className="trail-body space-y-2">
         {tools.map((tool, index) => (

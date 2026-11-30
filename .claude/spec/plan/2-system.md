@@ -243,8 +243,10 @@ Exit criteria:
 
 ### Phase 65 — Research-gap view: paper title, files panel, knowledge graph
 Goal: the research-gap answer reads like a workspace on its papers. Owner direction 2026-11-30 (T302, D80).
-Tasks: T302
+Tasks: T302, T303
 Exit criteria:
+- The Docker server starts with the server tools on (a `/tmp` tmpfs) and the browser hands the model whole pages;
+  the web chat names the browser's steps (T303).
 - The analysis in the answer is headed by the title of the paper read.
 - A panel on the right lists the uploaded files and the files the system wrote; each opens in a preview and downloads.
 - The knowledge links are a clickable graph of neurons (papers and concepts), the table still available.

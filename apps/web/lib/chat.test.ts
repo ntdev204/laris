@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { makeRequest, readAttachment, streamReply, type Chat } from "./chat.ts";
+import { makeRequest, readAttachment, streamReply, trailSummary, type Chat } from "./chat.ts";
 
 function splitStream(content: string) {
   const bytes = new TextEncoder().encode(content);
@@ -113,4 +113,14 @@ test("passes on the summary file of each paper read, dropping malformed entries"
   const metas: unknown[] = [];
   await streamReply(splitStream(content), () => {}, (meta) => metas.push(meta));
   assert.deepEqual(metas, [{ summaries: [good] }]);
+});
+
+test("the trail line names what the server did", () => {
+  const t = (name: string, ok = true) => ({ name, ok });
+  assert.equal(trailSummary([t("browser_navigate"), t("browser_left_click")]), "Đã dùng trình duyệt · 2 thao tác");
+  assert.equal(trailSummary([t("web_search"), t("web_fetch"), t("web_fetch", false)], true), "Đang tìm và đọc · 1 lượt tìm · 1 tài liệu");
+  assert.equal(
+    trailSummary([t("paper_search"), t("browser_get_page_text")]),
+    "Đã tìm và đọc · 1 lượt tìm · 0 tài liệu · 1 thao tác trình duyệt",
+  );
 });
