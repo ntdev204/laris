@@ -13,4 +13,4 @@ mod polite;
 pub(crate) mod web;
 
 pub use polite::{Polite, PoliteSettings};
-pub use web::{Page, PageRenderer, Rendered, WebTransport};
+pub use web::{Page, PageRenderer, Rendered, WebTransport, blocked};

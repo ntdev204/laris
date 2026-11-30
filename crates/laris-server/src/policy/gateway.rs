@@ -26,7 +26,7 @@ use laris_protocol::p1::{
     ToolList, ToolRequest, ToolResponse,
 };
 use laris_protocol::p2::{ChunkChoice, ChunkDelta, ChunkObject};
-use laris_tools::names::{ADVISOR, WEB_FETCH};
+use laris_tools::names::{ADVISOR, BROWSER_PREFIX, WEB_FETCH};
 use serde_json::Map;
 use sha2::Sha256;
 use std::collections::VecDeque;
@@ -380,6 +380,10 @@ impl PolicyGateway {
             .iter()
             .map(|t| t.function.name.clone())
             .collect();
+        let client_browser = request
+            .tools
+            .iter()
+            .any(|t| t.function.name.starts_with(BROWSER_PREFIX));
         let mut tools: Vec<_> = request
             .tools
             .into_iter()
@@ -415,6 +419,8 @@ impl PolicyGateway {
             .unwrap_or_default()
             .into_iter()
             .filter(|t| t.function.name != ADVISOR || policy.advisor.is_some())
+            // a client that brings its own browser keeps it: it reaches what the server cannot (T301)
+            .filter(|t| !(client_browser && t.function.name.starts_with(BROWSER_PREFIX)))
             .collect();
         let mut server_names: Vec<String> = server_tools
             .iter()
@@ -1000,6 +1006,12 @@ impl Run {
             // advice is not cached: the conversation it reads has moved on
             self.server_done.remove(&key);
             return self.advise(&tools).await;
+        }
+        if call.name.starts_with(BROWSER_PREFIX) {
+            // a page changes between two reads: a browser call is never answered from the cache (T301)
+            let outcome = tools.call(&call.name, &call.arguments, &self.id).await;
+            self.server_records.push(outcome.record);
+            return outcome.text;
         }
         let mut outcome = tools.call(&call.name, &call.arguments, &self.id).await;
         self.library.note_years(&outcome.record);

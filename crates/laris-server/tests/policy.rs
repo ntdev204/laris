@@ -2268,3 +2268,48 @@ async fn a_research_gap_answer_never_ends_before_its_analysis() {
     let after = sent.last().unwrap();
     assert!(after.tools.is_empty() && !after.extra.contains_key("tool_choice"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_offers_its_browser_unless_the_client_brings_one() {
+    let mut cfg = config(&repo());
+    cfg.server_tools.enabled = true;
+    cfg.server_tools.browser.enabled = true;
+    cfg.server_tools.web.render_url = "http://127.0.0.1:1/mcp".into();
+    let policy = Arc::new(Policy::load(&cfg, std::iter::empty(), None).expect("the policy loads"));
+    // a client with no browser (the web chat, a terminal without Playwright) gets the server's
+    let (gw, seen, _) = gateway(&policy, vec![Ok(stop())]);
+    ask(&gw, json!({})).await;
+    let offered: Vec<String> = seen.lock().unwrap()[0]
+        .tools
+        .iter()
+        .map(|t| t.function.name.clone())
+        .collect();
+    for name in [
+        "browser_navigate",
+        "browser_get_page_text",
+        "browser_left_click",
+    ] {
+        assert!(offered.contains(&name.to_owned()), "{name}: {offered:?}");
+    }
+    // a client that brings its own keeps it, and the server's stay out
+    let tool = |n: &str| json!({"type": "function", "function": {"name": n}});
+    let (gw, seen, _) = gateway(&policy, vec![Ok(stop())]);
+    ask(
+        &gw,
+        json!({"tools": [tool("browser_navigate"), tool("bash")]}),
+    )
+    .await;
+    let offered: Vec<String> = seen.lock().unwrap()[0]
+        .tools
+        .iter()
+        .map(|t| t.function.name.clone())
+        .collect();
+    assert_eq!(
+        offered.iter().filter(|n| *n == "browser_navigate").count(),
+        1
+    );
+    assert!(
+        !offered.contains(&"browser_get_page_text".to_owned()),
+        "{offered:?}"
+    );
+}

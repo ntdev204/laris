@@ -3,7 +3,7 @@ document_id: "DOC-ADR-027"
 title: "ADR-027: Client tools and server tools"
 document_type: "adr"
 status: "ACCEPTED"
-version: "0.2.0"
+version: "0.3.0"
 created_at: "2026-11-30"
 updated_at: "2026-11-30"
 owner: "LARIS Architecture Team"
@@ -16,7 +16,7 @@ related_documents:
 decision_references:
   - "ADR-021"
   - "ADR-025"
-change_summary: "Accepted by the owner 2026-11-30 (task T298): tools split into client tools and server tools after Claude's tool reference; names, browser, search, polite fetch, code execution and advisor. A1 (T299): Semantic Scholar for paper_search, Playwright for pages built by scripts."
+change_summary: "Accepted by the owner 2026-11-30 (task T298): tools split into client tools and server tools after Claude's tool reference; names, browser, search, polite fetch, code execution and advisor. A1 (T299): Semantic Scholar for paper_search, Playwright for pages built by scripts. A2 (T301): the browser is a server tool by default."
 ---
 
 # ADR-027: Client tools and server tools
@@ -68,6 +68,15 @@ named like a server tool is dropped. The old names are gone (generation 2 keeps 
 - `web_fetch` sends a page whose HTML holds almost no text to a Playwright browser (Playwright MCP 0.0.85 over HTTP,
   its own container, honest `User-Agent`, isolated profile, no capabilities). Only a page that answered is rendered;
   the server checks the address before and after. The terminal's `browser_*` tools use the same Playwright MCP.
+
+## 4b. Amendment A2 (T301, 2026-11-30, owner: "tôi muốn đó là mặc định của server (user không cần phải cài mà vẫn dùng được)")
+- `browser_*` move to the server by default: the server offers them to every client and drives the Playwright
+  container of A1, one session per answer (closed with the answer, at most `LARIS_SERVER__BROWSER_SESSIONS` at
+  once). Every address the browser is sent to, and every page it lands on, must be public, outside the blocked
+  domains and allowed by the site's robots.txt; otherwise the browser is sent to a blank page.
+- A client that brings its own `browser_*` keeps them (it can reach the user's own machine); the server's are then
+  not offered. Browser calls are never answered from the answer's cache.
+- This departs from Claude, whose browser is a client tool: the owner chose a browser that needs no install.
 
 ## 5. Consequences
 - The terminal no longer fetches pages itself; it uses the server's tools.

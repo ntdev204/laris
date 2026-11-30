@@ -93,12 +93,12 @@ sandbox; **server tools** run on the LARIS server, which offers them to every cl
 | client | `str_replace_based_edit_tool` | `view` a file (with `view_range`) or a folder; `create`, `str_replace` (one exact match), `insert` after a line. Only `view` runs without asking. |
 | client | `bash` | Runs one command in the project folder, in the sandbox when the machine has one; `restart` starts a fresh shell. |
 | client | `memory` | Notes kept across sessions under `/memories` (the project's memory folder): `view`, `create`, `str_replace`, `insert`, `delete`, `rename`. |
-| client | `browser_*` | A real browser, when `mcp.browser` names an MCP browser server (Playwright MCP, below): navigate, read the page, click, type, keys, tabs. |
 | client | `glob`, `grep`, `now`, `use_skill` | Find files and lines, the date and time, load a skill. |
 | server | `web_search` | Searches through the deployment's own search API (SearXNG, JSON). |
 | server | `web_fetch` | Reads one public page and returns its text (section below). |
 | server | `paper_search` | Searches scholarly papers through Semantic Scholar when the server has its API key, otherwise (or when Semantic Scholar fails) through OpenAlex, and returns title, year, authors, DOI, abstract and a free full text address (arXiv first). `source` says which index answered. |
 | server | `code_execution` | Runs Python or a shell in a sandbox with no network, in a folder kept for the answer. Offered only when the server turns it on and its sandbox works. |
+| server | `browser_*` | A real browser on the server (Playwright): navigate, read the page, click, type, keys, tabs. Nothing to install: every client gets it, and the page stays open while the answer runs. Addresses on a private network, blocked domains and pages a site's robots.txt keeps from programs are refused. A terminal that configures its own browser (below) uses that one instead. |
 | server | `advisor` | The served model reads the whole conversation, reasoning, and gives the assistant a plan or a correction. Offered only when the server turns it on; a few calls per answer. |
 
 `web_fetch` reads a page built by scripts (whose HTML holds almost no text) through a Playwright browser on the server;
@@ -111,7 +111,8 @@ untrusted. Server settings: `LARIS_SERVER__WEB_SEARCH_URL`, `LARIS_SERVER__WEB_C
 `LARIS_SERVER__ADVISOR`, `LARIS_SERVER__WEB_PAPER_SOURCE`, `LARIS_SERVER__SEMANTIC_SCHOLAR_KEY_FILE` (a Docker secret,
 `docker/secrets/semantic_scholar_key`), `LARIS_SERVER__WEB_RENDER_URL` and their siblings (`docker/laris.env.example`).
 
-To give the terminal a browser, install Playwright's Chromium once (Node.js is needed):
+The server's browser needs nothing on your machine. To use a browser of your own instead (it can open pages on your
+own machine or network, which the server's cannot), install Playwright's Chromium once (Node.js is needed):
 
 ```sh
 npx -y -p @playwright/mcp@0.0.85 playwright install chromium

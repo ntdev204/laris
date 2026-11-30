@@ -13,16 +13,19 @@
 //! A call runs on a blocking thread; its result goes back to the model, cut to a budget, and a short record of it
 //! (tool, query or address, outcome, sources) goes to the client so it can show what was done.
 
+use super::render::ServerBrowser;
 use laris_model_client::{WebClient, WebOptions};
 use laris_protocol::chat::ToolSchema;
 use laris_sandbox::{Policy as SandboxPolicy, Sandbox};
-use laris_tools::names::{ADVISOR, CODE_EXECUTION, PAPER_SEARCH, WEB_FETCH};
+use laris_tools::names::{ADVISOR, BROWSER_PREFIX, CODE_EXECUTION, PAPER_SEARCH, WEB_FETCH};
 use laris_tools::{
     Context, Page, PageRenderer, Polite, PoliteSettings, Registry, ToolError, WebTransport,
 };
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The tools the server may run for a client (T298).
@@ -56,6 +59,27 @@ pub struct ServerToolSettings {
     pub advisor: AdvisorSettings,
     /// Semantic Scholar's API key for `paper_search` (T299).
     pub paper_key: Option<Secret>,
+    /// The browser on the server (T301).
+    pub browser: BrowserSettings,
+}
+
+/// The `browser_*` tools on the server, from `LARIS_SERVER__BROWSER*` variables (T301). They drive the Playwright
+/// browser at `web.render_url`, one session per answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSettings {
+    /// Offer them (off by default; the Docker deployment turns them on).
+    pub enabled: bool,
+    /// Answers that may hold a browser session at once.
+    pub max_sessions: usize,
+}
+
+impl Default for BrowserSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_sessions: 4,
+        }
+    }
 }
 
 /// A secret value: never printed.
@@ -80,6 +104,7 @@ impl Default for ServerToolSettings {
             code: CodeSettings::default(),
             advisor: AdvisorSettings::default(),
             paper_key: None,
+            browser: BrowserSettings::default(),
         }
     }
 }
@@ -411,6 +436,8 @@ pub struct ServerTools {
     /// The sandbox `code_execution` runs in; `None` leaves the tool out.
     sandbox: Option<Arc<Sandbox>>,
     root: PathBuf,
+    /// The browser session of each answer that opened one (T301).
+    browsers: Arc<Mutex<HashMap<String, Arc<Mutex<ServerBrowser>>>>>,
 }
 
 /// Lets the sync tools use the async client from a blocking thread of the runtime.
@@ -442,6 +469,10 @@ impl WebTransport for Bridge {
             truncated: page.truncated,
         })
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The host of an address, for the search API (`http://searxng:8080/search` → `searxng`).
@@ -529,6 +560,16 @@ impl ServerTools {
         if settings.advisor.enabled {
             schemas.push(ADVISOR_SCHEMA.clone());
         }
+        // the browser on the server, for every client (T301): the same Playwright container
+        if settings.browser.enabled {
+            if settings.web.render_url.trim().is_empty() {
+                eprintln!(
+                    "laris-server: the browser tools are not offered: LARIS_SERVER__WEB_RENDER_URL is not set"
+                );
+            } else {
+                schemas.extend(super::render::browser_schemas());
+            }
+        }
         // pages built by scripts: a Playwright browser in its own container (T299)
         let renderer: Option<Arc<dyn PageRenderer>> = if settings.web.render_url.trim().is_empty() {
             None
@@ -547,6 +588,7 @@ impl ServerTools {
             schemas,
             sandbox,
             root,
+            browsers: Arc::new(Mutex::new(HashMap::new())),
         }))
     }
 
@@ -640,6 +682,10 @@ impl ServerTools {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        if name.starts_with(BROWSER_PREFIX) && self.has(name) {
+            let value = self.browse(name, args, answer).await;
+            return self.outcome(name, &input, &value);
+        }
         let renderer = self.renderer.clone();
         let (web, search_web, settings, root) = (
             Arc::clone(&self.web),
@@ -674,8 +720,53 @@ impl ServerTools {
         self.outcome(name, &input, &value)
     }
 
-    /// Removes the folder of the answer `answer`, when it has one.
+    /// Runs a `browser_*` member in the session of `answer`, opening it on the first call.
+    async fn browse(&self, name: &str, args: Map<String, Value>, answer: &str) -> Value {
+        let (browsers, web, settings) = (
+            Arc::clone(&self.browsers),
+            Arc::clone(&self.web),
+            self.settings.clone(),
+        );
+        let (name, answer) = (name.to_owned(), answer.to_owned());
+        let ran = tokio::task::spawn_blocking(move || {
+            let existing = lock(&browsers).get(&answer).cloned();
+            let session = match existing {
+                Some(s) => s,
+                None => {
+                    if lock(&browsers).len() >= settings.browser.max_sessions.max(1) {
+                        return json!({"error": {"code": "browser_busy",
+                            "message": "every browser on the server is in use; try again later or answer without it"}});
+                    }
+                    let timeout = Duration::from_secs(settings.web.timeout_seconds.max(1) * 3);
+                    match ServerBrowser::open(
+                        &settings.web.render_url,
+                        timeout,
+                        web,
+                        settings.web.blocked_domains.clone(),
+                    ) {
+                        Ok(b) => {
+                            let b = Arc::new(Mutex::new(b));
+                            lock(&browsers).insert(answer.clone(), Arc::clone(&b));
+                            b
+                        }
+                        Err(e) => {
+                            return json!({"error": {"code": e.code, "message": e.message}});
+                        }
+                    }
+                }
+            };
+            let mut browser = lock(&session);
+            browser.call(&name, &args)
+        })
+        .await;
+        ran.unwrap_or_else(
+            |e| json!({"error": {"code": "server_tool_failed", "message": e.to_string()}}),
+        )
+    }
+
+    /// Removes the folder and closes the browser of the answer `answer`, when it has them.
     pub fn forget(&self, answer: &str) {
+        lock(&self.browsers).remove(answer);
         let folder = self.workspace(answer);
         if folder.exists() {
             std::fs::remove_dir_all(folder).ok();

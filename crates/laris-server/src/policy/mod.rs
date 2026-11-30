@@ -369,6 +369,12 @@ impl PolicyConfig {
         if let Some(v) = get("LARIS_SANDBOX_HELPER") {
             code.sandbox_helper = Some(PathBuf::from(v));
         }
+        if let Some(b) = flag("LARIS_SERVER__BROWSER")? {
+            cfg.server_tools.browser.enabled = b;
+        }
+        if let Some(n) = number("LARIS_SERVER__BROWSER_SESSIONS", 1)? {
+            cfg.server_tools.browser.max_sessions = n;
+        }
         let advisor = &mut cfg.server_tools.advisor;
         if let Some(b) = flag("LARIS_SERVER__ADVISOR")? {
             advisor.enabled = b;
