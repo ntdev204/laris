@@ -457,7 +457,7 @@ async fn a_trigger_phrase_selects_the_workflow_when_the_client_names_none() {
         tool("bash"),
         tool("ingest_document")
     ]);
-    let (gw, seen, _) = gateway(&policy, vec![Ok(stop()), Ok(stop())]);
+    let (gw, seen, _) = gateway(&policy, vec![Ok(text("ok")), Ok(stop())]);
     // the trigger matches without case, inside a longer message, also after a tool result of the same turn
     ask(
         &gw,
@@ -1474,14 +1474,20 @@ async fn loads_are_limited_and_the_answer_always_ends() {
     let got = ask(&gw, json!({})).await;
     assert_eq!(got.finish.as_deref(), Some("stop"));
     assert!(
-        seen.lock().unwrap().len() <= 6,
-        "at most max_loads + 2 model calls, then one without tools"
+        seen.lock().unwrap().len() <= 7,
+        "at most max_loads + 2 model calls, then one without tools and one more for the text (T305)"
     );
     // T296: at the limit the model is asked once more, without tools, for the answer from what it has
     let last = seen.lock().unwrap().last().unwrap().clone();
     assert!(last.tools.is_empty(), "the last step offers no tool");
     assert!(last.messages.iter().any(|m| matches!(&m.content,
         Some(laris_protocol::chat::Content::Text(t)) if t.contains("No more tool calls are possible"))));
+    // T305: the model never wrote: the server says so instead of an empty answer
+    assert!(
+        got.text.contains("ended this answer without writing it"),
+        "{}",
+        got.text
+    );
     let tool_results: Vec<String> = seen
         .lock()
         .unwrap()
@@ -1501,6 +1507,31 @@ async fn loads_are_limited_and_the_answer_always_ends() {
             .any(|t| t.contains("the limit of skills")),
         "{tool_results:?}"
     );
+}
+
+#[tokio::test]
+async fn an_answer_without_text_is_asked_again_without_tools_then_explained() {
+    // T305: a step that ends with no text is asked once more, without tools
+    let (gw, seen, _) = stepped(vec![
+        vec![Ok(stop())],
+        vec![Ok(text("the answer")), Ok(stop())],
+    ]);
+    let got = ask(&gw, json!({})).await;
+    assert_eq!(got.text, "the answer");
+    let calls = seen.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].tools.is_empty(), "the second step offers no tool");
+    assert!(calls[1].messages.iter().any(|m| matches!(&m.content,
+        Some(laris_protocol::chat::Content::Text(t)) if t.contains("has no text for the user"))));
+    // still nothing: the server writes the few lines itself, the answer is never empty
+    let (gw, seen, _) = stepped(vec![vec![Ok(stop())], vec![Ok(stop())]]);
+    let got = ask(&gw, json!({})).await;
+    assert!(
+        got.text.contains("ended this answer without writing it"),
+        "{}",
+        got.text
+    );
+    assert_eq!(seen.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -1908,7 +1939,7 @@ async fn brain_calls_are_limited_and_the_answer_always_ends() {
     assert_eq!(got.finish.as_deref(), Some("stop"));
     // 6 brain calls and the skill allowance, plus the first step and the last one without tools (T296)
     assert!(
-        seen.lock().unwrap().len() <= 6 + 3 + 2 + 1,
+        seen.lock().unwrap().len() <= 6 + 3 + 2 + 1 + 1,
         "{}",
         seen.lock().unwrap().len()
     );

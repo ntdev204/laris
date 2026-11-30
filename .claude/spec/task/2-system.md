@@ -2572,3 +2572,21 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Status: done
 - Note: 2026-11-30 (owner: "tăng timeout-action của playwright lên 15000"). In the production test of 2.0.0 the click
   on "Learn more" timed out at Playwright's 5 s waiting for the next page; the model recovered with a wait.
+
+### T305 — An answer never ends without text; a held research-gap step keeps the stream alive
+- Requirements: SR-C7
+- Depends: T304
+- Deliverables:
+  - `policy/gateway.rs`: an answer that would end with nothing for the user (no text, no tool call for the client)
+    is asked once more without tools; when that step writes nothing either, the server writes a few lines itself
+    (the papers read, a request to send the question again). The step limit's last step (T296) ends the same way.
+  - While a research-gap step's output is held (T297), an empty chunk reaches the client every 10 s, so the stream's
+    idle limit does not cut a step that is working
+  - No new limit on papers or steps (owner: "server không được giới hạn")
+  - Test `an_answer_without_text_is_asked_again_without_tools_then_explained`; three step-limit tests updated
+- Validation: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo deny check`, `cargo xtask spec`;
+  live: a research-gap question against the rebuilt Docker server
+- Status: done
+- Note: 2026-11-30. The web showed "Máy chủ chưa trả về nội dung phản hồi" on research-gap questions: the server
+  traces held two answers of 65-69 s with 0 characters, outcome ok. A test question ran 831 s, 87 tool calls, and
+  ended on `stream_idle` with no text.
