@@ -6,6 +6,12 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-11-30
+
+### Fixed
+- **Research gaps follow the whole process (T309):** an answer that tried to list gaps from memory, with no paper
+  found or read, is sent back to search, read (one summary file per paper) and run the analysis before it is written.
+
 ## [2.1.2] - 2026-11-30
 
 ### Fixed
