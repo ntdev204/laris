@@ -6,6 +6,13 @@ this is the first release of the Rust generation. History lives in git.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-11-30
+
+### Fixed
+- **A refused direct chat still answers (T307):** when the browser refuses the direct call to the server (Chrome's
+  local network access on a machine whose tailnet resolves the server to a private address), the web chat sends
+  the same message through `/api/chat`.
+
 ## [2.1.0] - 2026-11-30
 
 ### Added

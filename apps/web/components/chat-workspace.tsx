@@ -334,9 +334,19 @@ function Workspace({ maxRequestBytes, chatUrl }: { maxRequestBytes: number; chat
         "Content-Type": "application/json", Accept: "text/event-stream", "X-Laris-Protocol": "2",
       });
       if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
-      const response = await fetch(chatUrl, {
+      const init: RequestInit = {
         method: "POST", headers, body: requestBody, signal: abort.signal, cache: "no-store", redirect: "error",
-      });
+      };
+      let response: Response;
+      try {
+        response = await fetch(chatUrl, init);
+      } catch (error) {
+        // the browser refused the direct call before the server saw it (Chrome's local network access when the
+        // server's name resolves to a private address, or a missing CORS origin): the same chat goes through the
+        // proxy, which ends an answer at the host's function limit (T307)
+        if (abort.signal.aborted || chatUrl === "/api/chat" || !(error instanceof TypeError)) throw error;
+        response = await fetch("/api/chat", init);
+      }
       await streamReply(response, (delta) => {
         text += delta;
         setLive({ chatId: next.id, text, tools, report, gap, summaries, stem });

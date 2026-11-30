@@ -2608,3 +2608,17 @@ Owner's direction 2026-11-21: the client must be able to reach the network and s
 - Note: 2026-11-30 (owner: "được phép lộ địa chỉ server, nhưng thêm cors"). Vercel Hobby ends a function at 300 s,
   so `/api/chat` cut answers that think longer (the research-gap test ran 332 s); the server address is now
   visible to the page's users, the key stays in their browser.
+
+### T307 — A refused direct chat goes through the proxy
+- Requirements: SR-C7
+- Depends: T306
+- Deliverables:
+  - Web: when the browser refuses the direct call before the server sees it (`TypeError`, not a stop), the same chat
+    is posted to `/api/chat`
+- Validation: `npm test`, typecheck, build; a local build whose origin the server does not allow answers through the
+  proxy
+- Status: done
+- Note: 2026-11-30 (owner: "vừa gửi bị lỗi luôn"). On a machine in the tailnet the server's name resolves to
+  100.119.83.63, and Chrome's local network access blocks a public page from calling it ("Permission was denied for
+  this request to access the `local` address space"); the request never reached the server. Outside the tailnet
+  the name resolves to the Funnel's public address and the direct call works.
