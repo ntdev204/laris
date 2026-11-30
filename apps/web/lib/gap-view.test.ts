@@ -36,3 +36,26 @@ test("names a summary file after its paper and joins all summaries in reading or
   assert.ok(md.indexOf("# P1: A") < md.indexOf("# P2: B"));
   assert.ok(md.includes("_Nguồn: https://a.org/a.pdf (2025)_"));
 });
+
+test("lists the concept map by facet and groups the knowledge links by paper and relation", async () => {
+  const { conceptRows, linkRows } = await import("./gap-view.ts");
+  const analysis: GapAnalysis = {
+    ranking: [],
+    concepts: { issue: { Cost: ["P2"] }, method: { Probing: ["P10", "P2", "P2"] } },
+    edges: [
+      { paper: "P10", relation: "uses method", concept: "Probing", facet: "method", via: "P10:method" },
+      { paper: "P2", relation: "uses method", concept: "Probing", facet: "method", via: "P2:method" },
+      { paper: "P2", relation: "uses method", concept: "Probing", facet: "method", via: "P2-L1" },
+      { paper: "P2", relation: "states limitation about", concept: "Cost", facet: "issue", via: "P2-L1" },
+    ],
+  };
+  assert.deepEqual(conceptRows(analysis), [
+    { facet: "method", concept: "Probing", papers: ["P2", "P10"] },
+    { facet: "issue", concept: "Cost", papers: ["P2"] },
+  ]);
+  assert.deepEqual(linkRows(analysis).map((r) => [r.paper, r.relation, r.concepts]), [
+    ["P2", "states limitation about", ["Cost"]],
+    ["P2", "uses method", ["Probing"]],
+    ["P10", "uses method", ["Probing"]],
+  ]);
+});

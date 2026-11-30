@@ -36,6 +36,10 @@ export type GapAudit = {
   quotations_fabricated: number; claims: number; claims_uncited: number; absence_claims: number;
   absence_unscoped: number;
 };
+/** A concept tag on an item or a record field (`P3:method`). */
+export type GapTag = { subject: string; paper: string; field: string; facet: string; concept: string; term: string };
+/** A link of the knowledge graph: a paper, a relation and a concept, with the subject it came from. */
+export type GapEdge = { paper: string; relation: string; concept: string; facet: string; via: string };
 export type GapAnalysis = {
   title?: string;
   policy_version?: string;
@@ -43,6 +47,10 @@ export type GapAnalysis = {
   counts?: Partial<GapCounts>;
   papers?: GapPaper[];
   items?: GapItem[];
+  tags?: GapTag[];
+  edges?: GapEdge[];
+  /** facet → concept → papers. */
+  concepts?: Record<string, Record<string, string[]>>;
   conflicts?: GapConflict[];
   candidates?: GapCandidate[];
   ranking: GapRanked[];
@@ -111,4 +119,40 @@ export function rankedGaps(analysis: GapAnalysis): { rank: GapRanked; candidate:
       const candidate = byId.get(rank.candidate);
       return candidate ? [{ rank, candidate }] : [];
     });
+}
+
+export const facetLabels: Record<string, string> = { method: "Phương pháp", setting: "Bối cảnh", issue: "Vấn đề" };
+
+export const relationLabels: Record<string, string> = {
+  "uses method": "dùng phương pháp",
+  "evaluated on": "đánh giá trên",
+  addresses: "giải quyết",
+  "states limitation about": "nêu hạn chế về",
+  "proposes future work on": "đề xuất hướng về",
+};
+
+/** The concept map as rows: each concept of each facet with the papers that mention it, facets in a fixed order. */
+export function conceptRows(analysis: GapAnalysis): { facet: string; concept: string; papers: string[] }[] {
+  const order = ["method", "setting", "issue"];
+  return Object.entries(analysis.concepts ?? {})
+    .sort(([a], [b]) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9))
+    .flatMap(([facet, concepts]) =>
+      Object.entries(concepts).map(([concept, papers]) => ({ facet, concept, papers: [...new Set(papers)].sort(byId) })));
+}
+
+/** The knowledge links grouped by paper and relation: `P2 · dùng phương pháp → [Probing, RAG]`. */
+export function linkRows(analysis: GapAnalysis): { paper: string; relation: string; concepts: string[] }[] {
+  const groups = new Map<string, { paper: string; relation: string; concepts: string[] }>();
+  for (const e of analysis.edges ?? []) {
+    const key = `${e.paper}\u0000${e.relation}`;
+    const g = groups.get(key) ?? { paper: e.paper, relation: e.relation, concepts: [] };
+    if (!g.concepts.includes(e.concept)) g.concepts.push(e.concept);
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => byId(a.paper, b.paper) || a.relation.localeCompare(b.relation));
+}
+
+/** `P2` before `P10`. */
+function byId(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
 }

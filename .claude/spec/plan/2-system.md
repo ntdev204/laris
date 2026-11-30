@@ -212,14 +212,16 @@ Status: done 2026-11-30 (T293).
 ### Phase 63 — No limit on the papers of a research-gap answer
 Goal: a research-gap answer reads every relevant paper its searches find instead of stopping at a fixed count. Owner
 direction 2026-11-30 (T294, D73).
-Tasks: T294, T295, T296
+Tasks: T294, T295, T296, T297
 Exit criteria:
 - Each paper read is summarised from its abstract, introduction, results, limitations and future work into `Pn.md`;
   the summary replaces the paper's text in the conversation; attached papers are read first; the analysis gives the
   model every summary again; the web client shows and downloads the summaries (T295, D74).
 - An answer that reaches the step limit still ends with text: one last step without tools (T296, D75).
+- A research-gap answer never ends before its analysis: every paper found is read and the analysis call is forced;
+  the chat shows the concept map, the knowledge links and the ranking breakdown like the run page (T297, D76).
 - No server count stops the collection: search and read calls and the early analysis prompt are off by default (0).
 - The `research-gap` workflow asks for every relevant paper and new searches while they bring new papers; a workflow
   may declare no step limit (`max_steps = 0`).
 - The prompt budget is the whole context the reply leaves.
-Status: done 2026-11-30 (T294, T295, T296).
+Status: done 2026-11-30 (T294, T295, T296, T297).

@@ -488,6 +488,9 @@ impl Backend for PolicyGateway {
         request: ChatRequest,
         caller: Option<&str>,
     ) -> BoxFuture<'static, Result<ChunkStream, ApiError>> {
+        // only the server forces a tool call (T297)
+        let mut request = request;
+        request.extra.remove("tool_choice");
         let shaped = self.shape(request, caller);
         let inner = self.inner.clone();
         let sink = self.sink.clone();
@@ -793,6 +796,12 @@ struct Run {
     gap_calls: usize,
     /// The step limit was reached and the model was asked for the answer without tools (T296).
     answer_due: bool,
+    /// The output of a research-gap step, held until the step shows whether it ends before the analysis (T297).
+    held: Vec<ChatResponseChunk>,
+    /// The papers found and not yet read, while the server reads them before the analysis (T297).
+    backlog: Option<VecDeque<String>>,
+    /// The model was asked to call the analysis, once (T297).
+    gap_forced: bool,
     server_records: Vec<serde_json::Value>,
     server_done: std::collections::HashMap<(String, String), String>,
     library: server_tools::Library,
@@ -806,8 +815,8 @@ struct Run {
     model: String,
 }
 
-/// What the client shows of an analysis (T293): papers, items, conflicts, candidates and ranking, without the tags,
-/// edges and concept map, which only the run folder keeps.
+/// What the client shows of an analysis (T293): papers, items, conflicts, candidates and ranking, and since T297 the
+/// concept tags, the knowledge links and the concept map, as the run page shows them.
 fn gap_view(
     analysis: &laris_gap::analyze::Analysis,
     title: &str,
@@ -820,6 +829,9 @@ fn gap_view(
         "counts": analysis.counts,
         "papers": analysis.papers,
         "items": analysis.items,
+        "tags": analysis.tags,
+        "edges": analysis.edges,
+        "concepts": analysis.concepts,
         "conflicts": analysis.conflicts,
         "candidates": analysis.candidates,
         "ranking": analysis.ranking,
@@ -1286,31 +1298,144 @@ impl Run {
             // the answer never ends empty: one last step without tools, from what was read (T296)
             self.answer_due = true;
             self.request.tools.clear();
-            let note = "No more tool calls are possible in this answer. Write the final answer now from the summary \
-                        files, the analysis and the results above; say what could not be read.";
-            // on the last tool result, so the conversation keeps its shape; a user line when there is none
-            match self.request.messages.last_mut() {
-                Some(m) if m.role == laris_protocol::chat::Role::Tool => {
-                    if let Some(laris_protocol::chat::Content::Text(t)) = &mut m.content {
-                        t.push_str("\n\n");
-                        t.push_str(note);
-                    } else {
-                        m.content = Some(laris_protocol::chat::Content::Text(note.to_owned()));
-                    }
-                }
-                _ => self
-                    .request
-                    .messages
-                    .push(laris_protocol::chat::ChatMessage {
-                        role: laris_protocol::chat::Role::User,
-                        content: Some(laris_protocol::chat::Content::Text(note.to_owned())),
-                        tool_calls: Vec::new(),
-                        tool_call_id: None,
-                        name: None,
-                        extra: serde_json::Map::new(),
-                    }),
-            }
+            self.note(
+                "No more tool calls are possible in this answer. Write the final answer now from the summary \
+                 files, the analysis and the results above; say what could not be read.",
+            );
         }
+        self.request.extra.remove("tool_choice");
+        if self.gap_forced && self.gap_report.is_some() {
+            // the analysis ran: what is left is the answer
+            self.request.tools.clear();
+        }
+        self.start().await
+    }
+
+    /// A line for the model: on the last tool result, so the conversation keeps its shape; a user line when there
+    /// is none.
+    fn note(&mut self, note: &str) {
+        match self.request.messages.last_mut() {
+            Some(m) if m.role == laris_protocol::chat::Role::Tool => {
+                if let Some(laris_protocol::chat::Content::Text(t)) = &mut m.content {
+                    t.push_str("\n\n");
+                    t.push_str(note);
+                } else {
+                    m.content = Some(laris_protocol::chat::Content::Text(note.to_owned()));
+                }
+            }
+            _ => self
+                .request
+                .messages
+                .push(laris_protocol::chat::ChatMessage {
+                    role: laris_protocol::chat::Role::User,
+                    content: Some(laris_protocol::chat::Content::Text(note.to_owned())),
+                    tool_calls: Vec::new(),
+                    tool_call_id: None,
+                    name: None,
+                    extra: serde_json::Map::new(),
+                }),
+        }
+    }
+
+    /// Whether this step's output waits: a research-gap answer before its analysis (T297).
+    fn holds(&self) -> bool {
+        self.gap_report.is_none()
+            && !self.gap_forced
+            && self
+                .filter
+                .prepared
+                .server_tools
+                .iter()
+                .any(|t| t == GAP_TOOL)
+    }
+
+    /// Output of the model: to the client, or held while [`Self::holds`].
+    fn emit(&mut self, out: Vec<ChatResponseChunk>) {
+        if self.holds() {
+            self.held.extend(out);
+        } else {
+            self.queue.extend(out.into_iter().map(Ok));
+        }
+    }
+
+    /// The held output goes to the client.
+    fn release(&mut self) {
+        self.queue.extend(self.held.drain(..).map(Ok));
+    }
+
+    /// The step ended without the analysis although papers were read: its text is dropped and the server reads what
+    /// the searches found before it asks for the analysis (T297). `false` when the answer may end as it is: no paper
+    /// read, or the step handed tool calls to the client.
+    fn ends_too_early(&mut self) -> bool {
+        let to_client = self
+            .held
+            .iter()
+            .any(|c| c.choices.iter().any(|ch| !ch.delta.tool_calls.is_empty()));
+        if !self.holds() || to_client || self.library.papers.is_empty() {
+            return false;
+        }
+        self.held.clear();
+        self.filter.visible.clear();
+        let can_fetch = self
+            .filter
+            .prepared
+            .server_tools
+            .iter()
+            .any(|t| t == "WebFetch");
+        let same = self
+            .policy
+            .server_tools
+            .as_ref()
+            .map_or(1.0, |t| t.same_title());
+        self.backlog = Some(if can_fetch {
+            self.library.unread(&self.server_records, same).into()
+        } else {
+            VecDeque::new()
+        });
+        true
+    }
+
+    /// Reads one paper a search found and the model did not fetch, as a WebFetch of its address (T297).
+    async fn read_found(&mut self, url: &str) {
+        let call = Call {
+            id: None,
+            name: "WebFetch".to_owned(),
+            arguments: serde_json::json!({ "url": url }).to_string(),
+        };
+        self.server_call(&call).await;
+        let meta = self.meta(&[]);
+        self.queue.push_back(Ok(meta));
+    }
+
+    /// Asks the model for the analysis, once, with that tool alone (T297).
+    async fn force_gap(&mut self) {
+        self.gap_forced = true;
+        self.answer_due = false;
+        let register: Vec<String> = self
+            .library
+            .papers
+            .iter()
+            .map(|p| format!("- {}: {}", p.id, p.title))
+            .collect();
+        self.note(&format!(
+            "Every paper the searches found is now read: {} papers are registered and summarised.\n{}\nBefore the \
+             final answer, call {GAP_TOOL} now, once, with the question and 2 to 8 concepts per facet (method, setting, \
+             issue), each with the words that mark it in these papers.",
+            register.len(),
+            register.join("\n")
+        ));
+        self.request.tools.retain(|t| t.function.name == GAP_TOOL);
+        if self.request.tools.is_empty() {
+            self.request.tools.push(server_tools::gap_schema());
+        }
+        self.request
+            .extra
+            .insert("tool_choice".to_owned(), serde_json::json!("required"));
+        self.start().await;
+    }
+
+    /// Starts the next step of the model. `false` when the backend fails.
+    async fn start(&mut self) -> bool {
         match self.backend.chat(self.request.clone()).await {
             Ok(stream) => {
                 self.inner = Some(stream);
@@ -1379,6 +1504,9 @@ fn filtered(
         server_calls: 0,
         gap_calls: 0,
         answer_due: false,
+        held: Vec::new(),
+        backlog: None,
+        gap_forced: false,
         server_records: Vec::new(),
         server_done: std::collections::HashMap::new(),
         library: server_tools::Library::default(),
@@ -1408,6 +1536,16 @@ fn filtered(
             if let Some(item) = run.queue.pop_front() {
                 return Some((item, run));
             }
+            if let Some(backlog) = run.backlog.as_mut() {
+                // before the analysis, every paper found is read, one per turn of the loop (T297)
+                if let Some(url) = backlog.pop_front() {
+                    run.read_found(&url).await;
+                } else {
+                    run.backlog = None;
+                    run.force_gap().await;
+                }
+                continue;
+            }
             if run.attachments {
                 // attached papers first, one per turn of the loop so the client sees each one (T295)
                 if !run.read_attachment().await {
@@ -1420,23 +1558,29 @@ fn filtered(
             match stream.next().await {
                 Some(Ok(chunk)) => {
                     let out = run.filter.push(chunk);
-                    run.queue.extend(out.into_iter().map(Ok));
+                    run.emit(out);
                 }
                 Some(Err(failure)) => {
                     run.inner = None;
                     let out = run.filter.flush_text();
-                    run.queue.extend(out.into_iter().map(Ok));
+                    run.emit(out);
+                    run.release();
                     run.queue.push_back(Err(failure));
                 }
                 None => {
                     run.inner = None;
                     let out = run.filter.end();
-                    run.queue.extend(out.into_iter().map(Ok));
+                    run.emit(out);
                     run.absorb();
                     if let Some(calls) = run.filter.pending.take() {
+                        run.release();
                         run.next_step(calls).await;
                         continue;
                     }
+                    if run.ends_too_early() {
+                        continue;
+                    }
+                    run.release();
                     if let Some(total) = run.usage.take() {
                         let mut event = run.meta(&[]);
                         event.laris = None;

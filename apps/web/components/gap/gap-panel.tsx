@@ -1,17 +1,20 @@
 "use client";
 // The research-gap analysis of one answer, inside the chat (T293): the ranked gaps with their evidence, the papers
 // read, the extracted items, the conflicts, every candidate and the audit, and the system's full report. It replaces
-// the shared run page for chat answers: each answer carries its own analysis.
+// the shared run page for chat answers: each answer carries its own analysis. Since T297 it also has what the run
+// page shows of the knowledge graph: the concept map, the links of each paper and the score of each gap.
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronDown, CircleAlert, Download, FileSearch, FileText, Quote } from "lucide-react";
 import Markdown from "react-markdown";
 import { answerSource, rehypePlugins, remarkPlugins } from "@/lib/markdown";
 import {
-  allSummaries, foundLabels, plain, rankedGaps, reasonLabels, ruleLabels, summaryFileName, verbatim,
+  allSummaries, conceptRows, facetLabels, foundLabels, linkRows, plain, rankedGaps, reasonLabels, relationLabels,
+  ruleLabels, summaryFileName, verbatim,
   type GapAnalysis, type GapFound, type PaperSummary,
 } from "@/lib/gap-view";
 
-type Tab = "gaps" | "summaries" | "papers" | "items" | "conflicts" | "candidates" | "audit" | "report";
+type Tab = "gaps" | "summaries" | "papers" | "items" | "concepts" | "links" | "conflicts" | "candidates" | "ranking"
+  | "audit" | "report";
 
 /** Hands the viewer a Markdown file. */
 function download(name: string, text: string) {
@@ -160,8 +163,11 @@ export function GapPanel({ analysis, report, summaries }: {
       ...summaryTab,
       ["papers", "Bài báo", analysis.papers?.length],
       ["items", "Hạn chế & hướng", analysis.items?.length],
+      ["concepts", "Khái niệm", conceptRows(analysis).length],
+      ["links", "Liên kết tri thức", analysis.edges?.length],
       ["conflicts", "Mâu thuẫn", analysis.conflicts?.length],
       ["candidates", "Ứng viên", analysis.candidates?.length],
+      ["ranking", "Xếp hạng", analysis.ranking.length],
       ["audit", "Kiểm toán", undefined],
       ...(report ? [["report", "Báo cáo", undefined] as [Tab, string, undefined]] : []),
     ]
@@ -215,9 +221,11 @@ export function GapPanel({ analysis, report, summaries }: {
             {analysis && tab === "gaps" && <Gaps analysis={analysis} />}
             {tab === "summaries" && summaries?.length ? <Summaries summaries={summaries} title={analysis?.title} /> : null}
             {analysis && tab === "papers" && (
-              <Table head={["Mã", "Tiêu đề", "Năm", "Đọc bằng", "Các phần", "Lỗi"]} wide={[1]}
+              <Table head={["Mã", "Tiêu đề", "Năm", "Bài toán", "Phương pháp", "Bối cảnh", "Kết quả", "Đọc bằng", "Các phần", "Lỗi"]}
+                wide={[1, 3, 4, 5, 6]}
                 rows={(analysis.papers ?? []).map((p) => [
-                  <b key="id">{p.id}</b>, p.title, p.year ?? "—", p.read_by, p.sections.join(", ") || "—", p.error || "—",
+                  <b key="id">{p.id}</b>, p.title, p.year ?? "—", p.record?.problem || "—", p.record?.method || "—",
+                  p.record?.setting || "—", p.record?.result || "—", p.read_by, p.sections.join(", ") || "—", p.error || "—",
                 ])} />
             )}
             {analysis && tab === "items" && (
@@ -225,6 +233,25 @@ export function GapPanel({ analysis, report, summaries }: {
                 rows={(analysis.items ?? []).map((i) => [
                   <b key="id">{i.id}</b>, i.kind === "limitation" ? "Hạn chế" : "Hướng phát triển", i.text,
                   i.quote ? <q key="q">{i.quote}</q> : "—", <Found key="f" found={i.found} />, i.section,
+                ])} />
+            )}
+            {analysis && tab === "concepts" && <Concepts analysis={analysis} />}
+            {analysis && tab === "links" && (
+              <Table head={["Bài", "Quan hệ", "Khái niệm"]} wide={[2]}
+                rows={linkRows(analysis).map((l) => [
+                  <b key="p">{l.paper}</b>, relationLabels[l.relation] ?? l.relation,
+                  <span key="c" className="flex flex-wrap gap-1">
+                    {l.concepts.map((c) => <span key={c} className="gap-pill gap-pill-muted">{c}</span>)}
+                  </span>,
+                ])} />
+            )}
+            {analysis && tab === "ranking" && (
+              <Table head={["Hạng", "KT", "Luật", "Số bài", "w₁·bài", "w₂·[G1∨G2]", "Trích kiểm chứng", "w₃·trích", "−w₄·[1 bài]", "s(g)", "Phát biểu"]}
+                wide={[10]}
+                rows={[...analysis.ranking].sort((a, b) => a.rank - b.rank).map((r) => [
+                  r.rank, <b key="g">{r.gap}</b>, r.rule, r.papers, r.parts[0], r.parts[1], r.verified, r.parts[2], r.parts[3],
+                  <b key="s">{r.score}</b>,
+                  plain((analysis.candidates ?? []).find((k) => k.id === r.candidate)?.statement ?? ""),
                 ])} />
             )}
             {analysis && tab === "conflicts" && (
@@ -257,6 +284,30 @@ export function GapPanel({ analysis, report, summaries }: {
         </div>
       )}
     </section>
+  );
+}
+
+/** The concept map: which paper names which concept, facet by facet, with the number of concept tags. */
+function Concepts({ analysis }: { analysis: GapAnalysis }) {
+  const rows = conceptRows(analysis);
+  const papers = (analysis.papers ?? []).map((p) => p.id);
+  if (!rows.length) {
+    return <p className="py-6 text-center text-sm text-muted-foreground">Không có khái niệm nào khớp với các bài đã đọc.</p>;
+  }
+  const c = analysis.counts ?? {};
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {c.tags ?? analysis.tags?.length ?? 0} nhãn khái niệm ({c.item_tags ?? "?"} trên mục hạn chế/hướng) ·{" "}
+        {c.edges ?? analysis.edges?.length ?? 0} cạnh tri thức · {c.concepts ?? rows.length} khái niệm
+      </p>
+      <Table head={["Khía cạnh", "Khái niệm", ...papers, "Số bài"]} wide={[1]}
+        rows={rows.map((r) => [
+          facetLabels[r.facet] ?? r.facet, <b key="c">{r.concept}</b>,
+          ...papers.map((id) => (r.papers.includes(id) ? <span key={id} className="text-primary">●</span> : "")),
+          r.papers.length,
+        ])} />
+    </div>
   );
 }
 
