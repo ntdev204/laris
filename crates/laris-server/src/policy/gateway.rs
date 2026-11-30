@@ -789,6 +789,10 @@ struct Run {
     consulted: Consulted,
     /// Server tool calls of this answer, their records for the client and the results already given.
     server_calls: usize,
+    /// Research-gap analyses run in this answer: each one earns its step like a search (T296).
+    gap_calls: usize,
+    /// The step limit was reached and the model was asked for the answer without tools (T296).
+    answer_due: bool,
     server_records: Vec<serde_json::Value>,
     server_done: std::collections::HashMap<(String, String), String>,
     library: server_tools::Library,
@@ -921,6 +925,7 @@ impl Run {
             self.server_calls += 1;
         }
         if call.name == GAP_TOOL {
+            self.gap_calls += 1;
             let text = self.gap_call(&call.arguments, &tools).await;
             self.server_done.insert(key, text.clone());
             return text;
@@ -1269,13 +1274,42 @@ impl Run {
                 .server_tools
                 .as_ref()
                 .map_or(0, |s| s.max_calls()),
-        );
+        ) + self.gap_calls;
         if self.steps > self.policy.skills.max_loads() + brain_steps + server_steps + 1 {
-            let done = self
-                .filter
-                .chunk(ChunkDelta::default(), Some(FinishReason::Stop));
-            self.queue.push_back(Ok(done));
-            return false;
+            if self.answer_due {
+                let done = self
+                    .filter
+                    .chunk(ChunkDelta::default(), Some(FinishReason::Stop));
+                self.queue.push_back(Ok(done));
+                return false;
+            }
+            // the answer never ends empty: one last step without tools, from what was read (T296)
+            self.answer_due = true;
+            self.request.tools.clear();
+            let note = "No more tool calls are possible in this answer. Write the final answer now from the summary \
+                        files, the analysis and the results above; say what could not be read.";
+            // on the last tool result, so the conversation keeps its shape; a user line when there is none
+            match self.request.messages.last_mut() {
+                Some(m) if m.role == laris_protocol::chat::Role::Tool => {
+                    if let Some(laris_protocol::chat::Content::Text(t)) = &mut m.content {
+                        t.push_str("\n\n");
+                        t.push_str(note);
+                    } else {
+                        m.content = Some(laris_protocol::chat::Content::Text(note.to_owned()));
+                    }
+                }
+                _ => self
+                    .request
+                    .messages
+                    .push(laris_protocol::chat::ChatMessage {
+                        role: laris_protocol::chat::Role::User,
+                        content: Some(laris_protocol::chat::Content::Text(note.to_owned())),
+                        tool_calls: Vec::new(),
+                        tool_call_id: None,
+                        name: None,
+                        extra: serde_json::Map::new(),
+                    }),
+            }
         }
         match self.backend.chat(self.request.clone()).await {
             Ok(stream) => {
@@ -1343,6 +1377,8 @@ fn filtered(
         loads: 0,
         consulted: seeded,
         server_calls: 0,
+        gap_calls: 0,
+        answer_due: false,
         server_records: Vec::new(),
         server_done: std::collections::HashMap::new(),
         library: server_tools::Library::default(),
